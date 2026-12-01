@@ -1,0 +1,109 @@
+export const journals = {
+  'Management Science':'0025-1909', 'M&SOM':'1523-4614', 'Marketing Science':'0732-2399',
+  'POM':'1059-1478', 'JOM':'0272-6963', 'Operations Research':'0030-364X', 'ISR':'1047-7047',
+  'AER':'0002-8282', 'Econometrica':'0012-9682', 'JPE':'0022-3808', 'QJE':'0033-5533', 'REStud':'0034-6527'
+};
+export const topics = {
+  '供应链与库存': /inventor|supply chain|sourcing|procurement|manufactur|stockout|newsvendor|expediting/i,
+  '服务与产能': /queue|capacity|staffing|service system|service operation|congestion|pickup|wait time/i,
+  '平台与渠道': /platform|marketplace|omnichannel|retail|e-commerce|gig economy|meal delivery/i,
+  '定价与收益管理': /revenue management|pricing|markdown|assortment|price discrimination/i,
+  '物流与可持续': /routing|fulfillment|reverse logistics|refund|returns|food waste|last.mile|recycl|deliver/i,
+  'AI 与运营': /generative ai|artificial intelligence|machine learning|algorithmic|llm|pricing agent/i
+};
+export const methods = {
+  '博弈与机制设计': /game.theor|equilibrium|mechanism design|moral hazard|strategic (customer|behavior|consumer)|incentive design/i,
+  '排队模型': /queueing|queuing|m\/?m\/1/i,
+  '动态优化': /dynamic program|markov decision|stochastic control|optimal control/i,
+  '优化与运筹': /optimiz|linear program|regret analysis|robust optimization/i,
+  '分析模型': /analytical model|stylized model|theoretical model|we develop a model|newsvendor/i
+};
+export const watch = [
+  {name:'Ming Hu', id:1091956}, {name:'Tinglong Dai'}, {name:'Gad Allon'}, {name:'Max Shen', query:'Zuo-Jun Max Shen'}, {name:'Serguei Netessine'}, {name:'Christopher S. Tang', query:'Christopher Tang'}
+];
+const plain = value => (value || '').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/\s+/g,' ').trim();
+const keys = (rules, input) => Object.keys(rules).filter(key => rules[key].test(input));
+const dateOf = parts => parts?.map((n,i) => String(n).padStart(i ? 2 : 4,'0')).join('-') || '';
+const strongOM = /inventor|supply chain|revenue management|queueing|queuing|fulfillment|procurement|stockout|assortment|service system|operations management|production capacity|food delivery|last.mile|logistics|order allocation|operational decision|dispatch/i;
+const omText = /inventory|supply chain|marketplace|service system|food delivery|pricing|retail|manufactur|production|operational|capacity|logistics|platform|customer|order|queue/i;
+export function classify(item, source) {
+  const title = plain(item.title?.[0]);
+  const abstract = plain(item.abstract);
+  const body = title + ' ' + abstract + ' ' + (item.subject || []).join(' ');
+  const tags = keys(topics, body);
+  const model = keys(methods, body);
+  const core = ['M&SOM','POM','JOM','Operations Research'].includes(source);
+  const broad = ['Management Science','Marketing Science','ISR','SSRN'].includes(source);
+  const operational = core ? Boolean(tags.length) : broad ? strongOM.test(body) || (tags.length >= 2 && omText.test(body)) : strongOM.test(body);
+  const date = dateOf(item['published-online']?.['date-parts']?.[0] || item.published?.['date-parts']?.[0] || item.posted?.['date-parts']?.[0] || item.issued?.['date-parts']?.[0]);
+  const doi = item.DOI?.toLowerCase();
+  if (!doi || !title || !operational || !date || date < '2015' || date > new Date().toISOString().slice(0,10) ||
+    /^(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to)/i.test(title) ||
+    ['editorial','review-article','correction','retraction'].includes(item.subtype)) return null;
+  const authors = (item.author || []).map(a => [a.given,a.family].filter(Boolean).join(' ')).filter(Boolean);
+  if (!authors.length) return null;
+  const open = item.license?.some(l => /^https?:\/\/creativecommons\.org\/(licenses|publicdomain)\//i.test(l.URL));
+  const pdf = open ? item.link?.find(l => l['content-type'] === 'application/pdf' && /^https:\/\//i.test(l.URL))?.URL : null;
+  return {doi,title,source,date,authors,tags,model,abstract,citations:item['is-referenced-by-count'] ?? null,
+    pdf:pdf || null, relevance: Math.min(tags.length,4) + Math.min(model.length,3)*2 + (strongOM.test(title) ? 3 : 0)};
+}
+export async function fetchPapers({source, author, query, from='2015-01-01', until, rows=40, offset=0, order='latest', watchOnly=false}) {
+  const isSSRN = source === 'SSRN';
+  const issn = source ? journals[source] : null;
+  const filter = [isSSRN ? 'prefix:10.2139,type:posted-content' : 'type:journal-article', 'from-pub-date:'+from];
+  if (until) filter.push('until-pub-date:'+until);
+  if (!issn && !isSSRN) filter.push(...Object.values(journals).map(id => 'issn:'+id));
+  const params = new URLSearchParams({filter:filter.join(','),rows,offset});
+  if (order !== 'relevance') params.set('sort',order === 'citations' ? 'is-referenced-by-count' : 'published');
+  if (query) {
+    params.set('query.bibliographic',query);
+    if (order === 'relevance') params.delete('sort');
+  }
+  if (author) params.set('query.author',author);
+  const url = 'https://api.crossref.org/'+ (issn ? 'journals/'+issn+'/' : '')+'works?'+params;
+  let res = await fetch(url,{signal:AbortSignal.timeout(12000)});
+  if (res.status === 429 || res.status === 503) {
+    const delay = Math.min(5000, Math.max(1800, Number(res.headers.get('Retry-After')) * 1000));
+    await new Promise(resolve=>setTimeout(resolve, delay));
+    res = await fetch(url,{signal:AbortSignal.timeout(12000)});
+  }
+  if (!res.ok) throw Error('Crossref HTTP '+res.status);
+  const data = (await res.json()).message;
+  const normalize = s => s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z]/g,'');
+  return {total:data['total-results'], papers:data.items.map(item => {
+    const venue = source || Object.keys(journals).find(key => item.ISSN?.includes(journals[key]));
+    if (!venue) return null;
+    const result = classify(item,venue);
+    if (!result || !watchOnly) return result;
+    const names = [author,watch.find(person=>person.query===author)?.name].filter(Boolean).map(normalize);
+    return result.authors.some(name => names.includes(normalize(name))) ? result : null;
+  }).filter(Boolean)};
+}
+export function mergePapers(...lists) {
+  const found = new Map();
+  for (const paper of lists.flat()) {
+    const old = found.get(paper.doi);
+    const defined = Object.fromEntries(Object.entries(paper).filter(([,v]) => v !== null && v !== '' && (!Array.isArray(v) || v.length)));
+    found.set(paper.doi,{...paper,...old,...defined});
+  }
+  const published = new Set([...found.values()].filter(p=>p.source!=='SSRN').map(p=>p.title.toLowerCase().replace(/[^a-z0-9]/g,'')));
+  return [...found.values()].filter(p=>p.source!=='SSRN'||!published.has(p.title.toLowerCase().replace(/[^a-z0-9]/g,'')));
+}
+export async function refreshPapers(onProgress=()=>{}) {
+  const jobs = [...Object.keys(journals).map(source=>({source,rows:75})),
+    ...watch.map(({name,query})=>({source:'SSRN',author:query || name,watchOnly:true,rows:40,from:'2023-01-01'}))];
+  const output = [];
+  const failures = [];
+  let finished = 0;
+  for (let i=0;i<jobs.length;i+=2) {
+    const batch = jobs.slice(i,i+2);
+    const results = await Promise.allSettled(batch.map(job=>fetchPapers(job)));
+    results.forEach((result,j)=>{
+      if (result.status==='fulfilled') output.push(...result.value.papers);
+      else failures.push(batch[j].author || batch[j].source);
+    });
+    finished += batch.length;
+    onProgress(finished,jobs.length);
+  }
+  return {papers:mergePapers(output),failures};
+}

@@ -1,0 +1,48 @@
+name: Research index
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: radar-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Refresh paper and media snapshot
+        continue-on-error: true
+        run: node update.mjs
+      - name: Retain refreshed snapshot
+        run: |
+          if [ -f snapshot.json ]; then
+            git add snapshot.json
+            if ! git diff --cached --quiet; then
+              git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh research snapshot'
+              git push
+            fi
+          fi
+      - uses: actions/configure-pages@v5
+      - name: Assemble static website
+        run: |
+          mkdir -p dist
+          cp index.html style.css app.mjs curated.mjs sources.mjs dist/
+          if [ -f snapshot.json ]; then cp snapshot.json dist/; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
