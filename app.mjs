@@ -59,7 +59,10 @@ function notice(message='') {
   $('notice').textContent = message;
 }
 async function json(path) {
-  const response = await fetch(new URL(path,import.meta.url),{cache:'no-cache',signal:AbortSignal.timeout(25000)});
+  const url = new URL(path,import.meta.url);
+  const release = new URL(import.meta.url).searchParams.get('v');
+  if (release) url.searchParams.set('v',release);
+  const response = await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(25000)});
   if (!response.ok) throw Error('HTTP '+response.status);
   return response.json();
 }

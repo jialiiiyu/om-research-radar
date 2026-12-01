@@ -49,11 +49,7 @@ jobs:
           fi
       - uses: actions/configure-pages@v5
       - name: Assemble static website
-        run: |
-          mkdir -p dist
-          cp index.html style.css app.mjs curated.mjs sources.mjs taxonomy.mjs translation.mjs translation-worker.mjs paper-detail.mjs dist/
-          cp -R catalog dist/
-          if [ -f snapshot.json ]; then cp snapshot.json dist/; fi
+        run: node publish.mjs "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

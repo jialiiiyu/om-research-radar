@@ -1,0 +1,42 @@
+import {mkdir,readFile,writeFile,cp} from 'node:fs/promises';
+
+const release = process.argv[2];
+if (!/^[a-z0-9-]{1,64}$/i.test(release || '')) throw Error('A Pages release ID is required.');
+const output = new URL('./dist/',import.meta.url);
+await mkdir(output,{recursive:true});
+
+const files = ['index.html','style.css','app.mjs','curated.mjs','sources.mjs','taxonomy.mjs',
+  'translation.mjs','translation-worker.mjs','paper-detail.mjs'];
+const checkRelease = `<script>
+(() => {
+  const release = "${release}";
+  const check = async () => {
+    try {
+      const manifest = new URL('./release.json', location.href);
+      manifest.searchParams.set('check', Date.now());
+      const response = await fetch(manifest, {cache:'no-store', signal:AbortSignal.timeout(6000)});
+      if (!response.ok) return;
+      const latest = (await response.json()).release;
+      const target = new URL(location.href);
+      if (typeof latest === 'string' && /^[a-z0-9-]{1,64}$/i.test(latest) &&
+          latest !== release && target.searchParams.get('v') !== latest) {
+        target.searchParams.set('v', latest);
+        location.replace(target);
+      }
+    } catch {}
+  };
+  void check();
+  window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
+})();
+</script>`;
+
+await Promise.all(files.map(async name=>{
+  let text = await readFile(new URL(name,import.meta.url),'utf8');
+  text = text.replace(/(["'])(\.\/[\w-]+\.(?:mjs|css))\1/g,
+    (_,quote,path)=>quote+path+'?v='+release+quote);
+  if (name==='index.html') text = text.replace('</head>',checkRelease+'\n</head>');
+  await writeFile(new URL(name,output),text);
+}));
+await cp(new URL('./catalog/',import.meta.url),new URL('catalog/',output),{recursive:true});
+await cp(new URL('./snapshot.json',import.meta.url),new URL('snapshot.json',output));
+await writeFile(new URL('release.json',output),JSON.stringify({release})+'\n');
