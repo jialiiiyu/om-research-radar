@@ -65,6 +65,7 @@ button.tag:hover,button.tag[aria-pressed=true]{border-color:var(--accent);backgr
 .scholar-directory{margin:14px 0 18px;border-top:1px solid var(--line)}
 .scholar-row{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
 .scholar-row .title-button{font-weight:650}
+.scholar-institutions{margin:2px 0;color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
 .scholar-row .actions{margin:0;gap:6px}
 .scholar-count{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .scholar-count span{display:block;font-size:.8rem}

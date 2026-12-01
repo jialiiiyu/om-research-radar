@@ -76,6 +76,7 @@ function rebuild() {
   authorDirectory = new Map();
   for (const paper of papers) {
     const once = new Set();
+    const affiliations = new Map((paper.affiliations || []).map(row=>[scholarKey(row.name),row.institutions]));
     for (const name of paper.authors.filter(Boolean)) {
       const key = scholarKey(name);
       if (!key || once.has(key)) continue;
@@ -84,6 +85,11 @@ function rebuild() {
       author.total++;
       if (paper.date.slice(0,7)>=firstMonth || paper.date===String(current.getFullYear())) author.recent++;
       if (paper.date>author.latest) author.latest = paper.date;
+      const institutions = affiliations.get(key);
+      if (institutions?.length && (!author.affiliationDate || paper.date>author.affiliationDate)) {
+        author.institutions = institutions;
+        author.affiliationDate = paper.date;
+      }
       for (const topic of paper.topics) author.topics.set(topic,(author.topics.get(topic)||0)+1);
       authorDirectory.set(key,author);
     }
@@ -310,13 +316,15 @@ function renderScholars() {
   $('count').textContent = matching.length+' 位作者 · 全库 '+authorDirectory.size+' 个作者署名';
   authorPage = Math.min(authorPage,pageCount(matching.length,authorsPerPage));
   const start = (authorPage-1)*authorsPerPage;
-  for (const {name,recent,total,topics} of matching.slice(start,start+authorsPerPage)) {
+  for (const {name,recent,total,topics,institutions} of matching.slice(start,start+authorsPerPage)) {
     const card = el('div',null,'scholar-row');
     const fields = [...topics].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([field])=>field);
     const count = el('p',recent+' 篇','scholar-count');
     count.append(el('span','近 12 个月 · 库内 '+total+' 篇','muted'));
     const identity = el('div');
-    identity.append(scholarLink(name),el('p',fields.join(' · ') || '暂无研究领域标签','topic-count'));
+    identity.append(scholarLink(name),
+      el('p',institutions?.join(' · ') || '机构未收录','scholar-institutions'),
+      el('p',fields.join(' · ') || '暂无研究领域标签','topic-count'));
     card.append(identity,count,authorActionForCard(name));
     list.append(card);
   }
@@ -438,24 +446,21 @@ function ranked(values) {
 function renderTopics() {
   const now = new Date();
   const months = Array.from({length:12},(_,i)=>monthAt(now,i-11));
-  const cut = monthAt(now,-23);
   const first = months[0];
   const today = new Date().toISOString().slice(0,10);
   const groups = Object.values(researchTopics).flatMap(Object.keys);
-  const dated = papers.filter(p=>p.date.length>=7 && p.date<=today && p.date.slice(0,7)>=cut);
+  const dated = papers.filter(p=>p.date.length>=7 && p.date<=today && p.date.slice(0,7)>=first);
   const statistics = groups.map(topic=>{
-    const all = dated.filter(p=>p.topics.includes(topic));
-    const recent = all.filter(p=>p.date.slice(0,7)>=first);
-    return {topic,recent,previous:all.length-recent.length,cases:practices.filter(p=>p.tags.includes(topic)).length};
+    const recent = dated.filter(p=>p.topics.includes(topic));
+    return {topic,recent,cases:practices.filter(p=>p.tags.includes(topic)).length};
   }).filter(row=>row.recent.length || row.cases).sort((a,b)=>b.recent.length-a.recent.length || b.cases-a.cases);
   const cards = statistics.map(row=>{
     const card = el('article',null,'topic-card');
     const topic = el('button',row.topic,'title-button');
     topic.type = 'button';
     topic.addEventListener('click',()=>browseTopic(row.topic,'papers'));
-    const delta = row.recent.length-row.previous;
     const count = el('div',null,'trend-total');
-    count.append(el('strong',String(row.recent.length)),el('span','篇 · 前 12 个月 '+row.previous+' 篇（'+(delta>0?'+':'')+delta+'）','muted'));
+    count.append(el('span','近一年发文量','muted'),el('strong',String(row.recent.length)),el('span','篇','muted'));
     const byMonth = months.map(month=>row.recent.filter(p=>p.date.startsWith(month)).length);
     const peak = Math.max(1,...byMonth);
     const plot = el('div',null,'month-bars');
