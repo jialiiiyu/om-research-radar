@@ -41,12 +41,10 @@
           <input id="query" type="search" placeholder="标题、作者或 DOI">
           <div id="paper-filters">
             <label for="source">来源</label><select id="source"></select>
-            <label for="year">发表年份</label><select id="year"></select>
-            <details class="year-range">
-              <summary>按年份区间筛选</summary>
-              <label for="year-start">起始年</label><select id="year-start"></select>
-              <label for="year-end">结束年</label><select id="year-end"></select>
-            </details>
+            <div class="year-range">
+              <div><label for="year-start">起始年</label><select id="year-start"></select></div>
+              <div><label for="year-end">结束年</label><select id="year-end"></select></div>
+            </div>
             <label for="method">研究方法</label><select id="method"></select>
           </div>
           <div id="practice-filters" hidden>
@@ -61,7 +59,6 @@
         <div class="listing-head">
           <div><h2 id="section-title">论文索引</h2><p id="count" aria-live="polite"></p></div>
           <div class="listing-tools">
-            <button id="translate-page" class="button secondary" type="button" hidden>翻译当前页标题</button>
             <label class="sort" id="sort-label"><span>排序</span><select id="sort"><option value="latest">最新发表</option><option value="citations">引用量</option><option value="relevance">相关性</option></select></label>
           </div>
         </div>

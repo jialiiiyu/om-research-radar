@@ -35,29 +35,71 @@ function section(title,...children) {
   node.append(el('h3',title),...children);
   return node;
 }
-export function translationLine(p,field,onTitle=()=>{}) {
+const queued = [];
+const jobs = new WeakMap();
+let running = false;
+let retryAfter = 0;
+async function runTranslations() {
+  if (running) return;
+  running = true;
+  try {
+    while (queued.length) {
+      const row = queued.shift();
+      if (!row.isConnected) continue;
+      if (Date.now()<retryAfter) {
+        if (row.dataset.field==='abstract') row.textContent = '中文节译暂未载入，可先阅读摘要原文。';
+        continue;
+      }
+      try { await jobs.get(row)?.(); }
+      catch { retryAfter = Date.now()+120000; }
+    }
+  } finally { running = false; }
+}
+const observer = new IntersectionObserver(entries=>{
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    observer.unobserve(entry.target);
+    queued.push(entry.target);
+  }
+  void runTranslations();
+});
+export function stopTranslationIn(container) {
+  container.querySelectorAll('.translation').forEach(row=>observer.unobserve(row));
+}
+export function translationLine(p,field,detail=false) {
   const row = el('div',null,'translation');
+  row.dataset.field = field;
   const cached = chinese(p.doi,field);
   if (cached) {
     row.textContent = cached;
     return row;
   }
-  const button = el('button',field==='title'?'显示中文标题':'生成中文摘要节译','translation-action');
-  button.type = 'button';
-  const status = el('span',null,'muted');
-  status.setAttribute('role','status');
-  button.addEventListener('click',async()=>{
-    button.disabled = true;
-    status.textContent = ' 正在翻译，首次可能需要加载语言模型…';
+  if (field==='title') {
+    const subjects = p.topics.slice(0,2).join('、');
+    const method = p.methods[0];
+    row.textContent = subjects ? '研究方向 · '+subjects+(method?'，涉及'+method:'')
+      : method ? '研究方法 · '+method : '研究方向待识别';
+  } else row.textContent = '正在准备中文节译…';
+  jobs.set(row,async()=>{
     try {
-      row.textContent = await translatePaper(p,field);
-      if (field==='title') onTitle(row.textContent);
-    } catch {
-      status.textContent = ' 翻译暂不可用，可重试。';
-      button.disabled = false;
+      const translated = await translatePaper(p,field);
+      if (translated) row.textContent = translated;
+    } catch (error) {
+      if (field==='abstract') row.textContent = '中文节译暂未载入，可先阅读摘要原文。';
+      throw error;
     }
   });
-  row.append(button,status);
+  queueMicrotask(()=>{
+    if (!row.isConnected) return;
+    if (detail) {
+      if (Date.now()<retryAfter) {
+        if (field==='abstract') row.textContent = '中文节译暂未载入，可先阅读摘要原文。';
+        return;
+      }
+      queued.unshift(row);
+      void runTranslations();
+    } else observer.observe(row);
+  });
   return row;
 }
 const terms = title => new Set(title.toLowerCase().match(/[a-z]{4,}/g)?.filter(w=>!['with','from','under','through','study','model','using','approach','their'].includes(w)) || []);
@@ -72,7 +114,7 @@ export function relatedPapers(p,pool) {
     return (sharedTopics || sharedWords>=2) && score ? [{candidate,score}] : [];
   }).sort((a,b)=>b.score-a.score || b.candidate.date.localeCompare(a.candidate.date)).slice(0,6).map(row=>row.candidate);
 }
-export function showPaper(p,pool,{onRelated,onTitle,onFilter,onNote,onPractice,favorite,scholar}) {
+export function showPaper(p,pool,{onRelated,onFilter,onNote,onPractice,favorite,scholar}) {
   const dialog = document.getElementById('paper-dialog');
   const body = document.getElementById('paper-detail');
   const title = el('h2',p.title);
@@ -108,8 +150,8 @@ export function showPaper(p,pool,{onRelated,onTitle,onFilter,onNote,onPractice,f
   const grid = el('div',null,'detail-grid');
   const abstract = /\p{Script=Han}/u.test((p.abstract || '').slice(0,30)) ? '' : p.abstract;
   left.append(section('摘要原文',el('p',abstract || '当前元数据未提供摘要，可在原文页面查看。')));
-  if (abstract || chinese(p.doi,'abstract')) left.append(section('中文摘要节译',translationLine(p,'abstract')));
-  const references = el('ul');
+  if (abstract || chinese(p.doi,'abstract')) left.append(section('中文摘要节译',translationLine(p,'abstract',true)));
+  const references = el('ul',null,'aligned-list');
   for (const item of relatedPapers(p,pool)) {
     const row = el('li');
     const button = el('button',item.title,'title-button');
@@ -126,7 +168,7 @@ export function showPaper(p,pool,{onRelated,onTitle,onFilter,onNote,onPractice,f
     openCases.addEventListener('click',onPractice);
     left.append(section('相关商业实践',openCases));
   }
-  const authors = el('ul');
+  const authors = el('ul',null,'aligned-list');
   for (const name of p.authors.filter(Boolean)) {
     const institutions = p.affiliations?.find(author=>author.name===name)?.institutions;
     const item = el('li');
@@ -150,7 +192,8 @@ export function showPaper(p,pool,{onRelated,onTitle,onFilter,onNote,onPractice,f
   });
   right.append(section('我的笔记',notes,noteStatus));
   grid.append(left,right);
-  body.replaceChildren(el('p',p.source+' · '+p.date+' · '+p.doi,'meta'),title,translationLine(p,'title',onTitle),
+  stopTranslationIn(body);
+  body.replaceChildren(el('p',p.source+' · '+p.date+' · '+p.doi,'meta'),title,translationLine(p,'title',true),
     tags(p.topics,p.methods,onFilter),actions,grid);
   if (!dialog.open) dialog.showModal(); else dialog.scrollTop = 0;
 }

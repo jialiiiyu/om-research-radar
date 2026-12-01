@@ -27,7 +27,7 @@ input[type=checkbox]{accent-color:var(--accent)}
 .workspace{display:grid;grid-template-columns:220px minmax(0,1fr);gap:clamp(24px,5vw,68px);padding:32px 0 56px}
 .filters{padding-right:20px;border-right:1px solid var(--line)}
 .filters h2{font-size:1.05rem}
-.year-range{margin-top:9px;color:var(--muted);font-size:.875rem;grid-column:1/-1}
+.year-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1}
 form label{display:block;color:var(--muted);font-size:.875rem;margin:14px 0 5px}
 input[type=search],select{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:8px 10px;font-size:.9rem;min-height:42px}
 select{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23a8b1af' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
@@ -55,10 +55,22 @@ button.tag:hover,button.tag[aria-pressed=true]{border-color:var(--accent);backgr
 .active-filters{margin:0 0 13px}
 .actions .button{min-height:32px;padding:3px 9px}
 .actions .button[aria-pressed=true]{background:#edf5fa;border-color:#a8c2d4}
-.scholar-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:9px;margin:12px 0 20px}
-.scholar{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-.scholar strong{display:block}
-.scholar .actions{margin-top:7px;gap:7px}
+.scholar-directory{margin:14px 0 18px;border-top:1px solid var(--line)}
+.scholar-row{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.scholar-row .title-button{font-weight:650}
+.scholar-row .actions{margin:0;gap:6px}
+.scholar-count{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.scholar-count span{display:block;font-size:.8rem}
+.topic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.topic-card{border:1px solid var(--line);border-radius:10px;padding:15px;min-width:0}
+.topic-card>.title-button{font-weight:650}
+.trend-total{display:flex;gap:6px;align-items:baseline;margin:5px 0;font-size:.85rem}
+.trend-total strong{font-size:1.65rem;color:var(--accent)}
+.month-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:3px;height:45px;border-bottom:1px solid var(--line)}
+.month-bars span{display:block;background:#578ba1;border-radius:2px 2px 0 0}
+.month-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:.75rem;margin:3px 0 10px}
+.topic-authors{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:.82rem;color:var(--accent)}
+.topic-papers{font-size:.86rem;margin-top:9px}
 .scholar-add{display:flex;align-items:center;gap:9px;max-width:475px}
 .topic-count{color:var(--muted);font-size:.875rem;margin-bottom:0}
 #reading-panel{margin:0 0 16px}
@@ -84,8 +96,12 @@ dialog::backdrop{background:#192e4266}
 .detail-grid h3{margin-bottom:6px;font-size:1rem}
 .detail-grid p,.detail-grid li{font-size:.95rem}
 .detail-grid ul{padding-left:1.15em;margin:6px 0}
+.aligned-list,.detail-grid .aligned-list{list-style:none;padding-left:0}
+.aligned-list>li{position:relative;padding-left:1em;margin:.35em 0;overflow-wrap:anywhere}
+.aligned-list>li::before{content:"";position:absolute;inset-inline-start:.12em;top:.67em;width:.29em;height:.29em;border-radius:50%;background:currentColor}
+.aligned-list .title-button{display:block;line-height:inherit;max-width:100%;overflow-wrap:anywhere}
 .note-input{display:block;width:100%;min-height:135px;resize:vertical;margin:8px 0;padding:9px 11px;color:var(--ink);background:#f8fafc;border:1px solid var(--line);border-radius:8px;font:inherit}
-@media(max-width:620px){.detail-grid{grid-template-columns:1fr;gap:0}}
+@media(max-width:620px){.detail-grid{grid-template-columns:1fr;gap:0}.scholar-row{grid-template-columns:minmax(0,1fr) max-content;gap:5px 9px}.scholar-row .actions{grid-column:1/-1}}
 .coverage{margin-top:25px;font-size:.875rem}
 .coverage p{margin:9px 0 0}
 footer{border-top:1px solid var(--line);padding-block:18px;color:var(--accent);font-size:.875rem}

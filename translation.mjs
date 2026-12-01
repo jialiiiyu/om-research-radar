@@ -76,7 +76,16 @@ function translateWithWorker(text) {
   }
   return new Promise((resolve,reject)=>{
     const id = ++sequence;
-    pending.set(id,{resolve,reject});
+    const timer = setTimeout(()=>{
+      pending.delete(id);
+      worker?.terminate();
+      worker = null;
+      reject(Error('翻译模型加载超时'));
+    },90000);
+    pending.set(id,{
+      resolve:value=>{clearTimeout(timer);resolve(value);},
+      reject:error=>{clearTimeout(timer);reject(error);}
+    });
     worker.postMessage({id,text});
   });
 }
