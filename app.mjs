@@ -38,6 +38,9 @@ function select(id,label,values) {
 select('source','全部期刊与 SSRN',[...Object.keys(journals),'SSRN']);
 select('topic','全部主题',Object.keys(topics));
 select('method','全部方法',Object.keys(methods));
+const inferredMethod = new Option('已有建模方法标签','inferred',true,true);
+$('method').add(inferredMethod,1);
+$('method').value = 'inferred';
 select('year','2015 年起',Array.from({length:new Date().getFullYear()-2014},(_,i)=>String(new Date().getFullYear()-i)));
 if (new URLSearchParams(location.search).get('evidence') === 'fulltext') $('evidence').value = 'fulltext';
 $('auto').checked = read('auto') ?? true;
@@ -131,7 +134,7 @@ function render() {
     ? practices.filter(p=>(!$('region').value || p.region===$('region').value) && (!topic || p.tags.includes(topic)) &&
       matchQuery(query,[p.title,p.source,p.evidence,p.model,p.gap,p.keywords,...p.tags].join(' ')))
     : papers.filter(p=>(!source || p.source===source) && (!year || p.date.startsWith(year)) &&
-      (!method || p.model.includes(method)) && (!topic || p.tags.includes(topic)) && (!$('evidence').value || p.pdf) &&
+      (!method || (method==='inferred' ? p.model.length : p.model.includes(method))) && (!topic || p.tags.includes(topic)) && (!$('evidence').value || p.pdf) &&
       (remoteMatches.has(p.doi) || matchQuery(query,[p.title,p.doi,p.source,p.abstract,...p.authors,...p.tags,...p.model].join(' '))));
   filtered.sort((a,b)=>{
     if (view==='papers' && sort==='citations') return (b.citations ?? -1)-(a.citations ?? -1) || b.date.localeCompare(a.date);

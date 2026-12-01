@@ -4,7 +4,7 @@ export const journals = {
   'AER':'0002-8282', 'Econometrica':'0012-9682', 'JPE':'0022-3808', 'QJE':'0033-5533', 'REStud':'0034-6527'
 };
 export const topics = {
-  '供应链与库存': /inventor|supply chain|sourcing|procurement|manufactur|stockout|newsvendor|expediting/i,
+  '供应链与库存': /\binventor(?:y|ies)\b|supply chain|sourcing|procurement|manufactur|stockout|newsvendor|expediting/i,
   '服务与产能': /queue|capacity|staffing|service system|service operation|congestion|pickup|wait time/i,
   '平台与渠道': /platform|marketplace|omnichannel|retail|e-commerce|gig economy|meal delivery/i,
   '定价与收益管理': /revenue management|pricing|markdown|assortment|price discrimination/i,
@@ -24,7 +24,7 @@ export const watch = [
 const plain = value => (value || '').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/\s+/g,' ').trim();
 const keys = (rules, input) => Object.keys(rules).filter(key => rules[key].test(input));
 const dateOf = parts => parts?.map((n,i) => String(n).padStart(i ? 2 : 4,'0')).join('-') || '';
-const strongOM = /inventor|supply chain|revenue management|queueing|queuing|fulfillment|procurement|stockout|assortment|service system|operations management|production capacity|food delivery|last.mile|logistics|order allocation|operational decision|dispatch/i;
+const strongOM = /\binventor(?:y|ies)\b|supply chain|revenue management|queueing|queuing|fulfillment|procurement|stockout|assortment|service system|production capacity|food delivery|last.mile|logistics|order allocation|operational decision|dispatch/i;
 const omText = /inventory|supply chain|marketplace|service system|food delivery|pricing|retail|manufactur|production|operational|capacity|logistics|platform|customer|order|queue/i;
 let pendingRequest = Promise.resolve();
 async function crossref(url) {
@@ -57,7 +57,7 @@ export function classify(item, source) {
   const date = dateOf(item['published-online']?.['date-parts']?.[0] || item.published?.['date-parts']?.[0] || item.posted?.['date-parts']?.[0] || item.issued?.['date-parts']?.[0]);
   const doi = item.DOI?.toLowerCase();
   if (!doi || !title || !operational || !date || date < '2015' || date > new Date().toISOString().slice(0,10) ||
-    /^(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to)/i.test(title) ||
+    /^(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to)|evolution of empirical scholarship/i.test(title) ||
     ['editorial','review-article','correction','retraction'].includes(item.subtype)) return null;
   const authors = (item.author || []).map(a => [a.given,a.family].filter(Boolean).join(' ')).filter(Boolean);
   if (!authors.length) return null;

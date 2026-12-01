@@ -10,7 +10,7 @@
 
 - 论文覆盖 2015 年起的 Management Science、M&SOM、Marketing Science、POM、JOM、Operations Research、ISR，以及 AER、Econometrica、JPE、QJE 和 REStud。综合管理和经济期刊使用较严格的运营主题筛选。
 - SSRN 通过 Crossref 的工作论文元数据检索指定作者，并校验作者名。追踪名单维护在 `sources.mjs`。Crossref 存在索引延迟，论文缺少摘要或采用作者名变体时可能漏收。
-- 论文列表默认按线上发表日期排序。引用排序使用 Crossref 计数。方法是元数据推断，摘要、期刊原文与可识别的公开全文各有独立入口。
+- 论文列表默认显示已识别建模方法的条目，按线上发表日期排序。引用排序使用 Crossref 计数。方法是元数据推断，摘要、期刊原文与可识别的公开全文各有独立入口。
 - 商业实践经过人工初筛。每张卡片列出报道事实、建模切入点、相邻研究和初筛检索词。文献缺口是待验证的研究假设。自动抓取的 Reuters、FT、AP、财新和第一财经报道经 Google News RSS 进入待筛查线索。
 - 浏览器默认开启打开时自动检索，成功后复用近 30 分钟的浏览器缓存。点击「更新论文」可立即请求新数据。周期性 GitHub Actions 更新另外维护站点快照。
 
