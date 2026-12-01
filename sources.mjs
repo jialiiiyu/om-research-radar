@@ -26,6 +26,25 @@ const keys = (rules, input) => Object.keys(rules).filter(key => rules[key].test(
 const dateOf = parts => parts?.map((n,i) => String(n).padStart(i ? 2 : 4,'0')).join('-') || '';
 const strongOM = /inventor|supply chain|revenue management|queueing|queuing|fulfillment|procurement|stockout|assortment|service system|operations management|production capacity|food delivery|last.mile|logistics|order allocation|operational decision|dispatch/i;
 const omText = /inventory|supply chain|marketplace|service system|food delivery|pricing|retail|manufactur|production|operational|capacity|logistics|platform|customer|order|queue/i;
+let pendingRequest = Promise.resolve();
+async function crossref(url) {
+  const request = pendingRequest.then(async () => {
+    let response = await fetch(url,{signal:AbortSignal.timeout(12000)});
+    if (response.status === 429 || response.status === 503) {
+      const delay = Math.min(5000, Math.max(1800, Number(response.headers.get('Retry-After')) * 1000));
+      await response.body?.cancel();
+      await new Promise(resolve=>setTimeout(resolve, delay));
+      response = await fetch(url,{signal:AbortSignal.timeout(12000)});
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error('Crossref HTTP '+response.status);
+    }
+    return (await response.json()).message;
+  });
+  pendingRequest = request.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,250)));
+  return request;
+}
 export function classify(item, source) {
   const title = plain(item.title?.[0]);
   const abstract = plain(item.abstract);
@@ -61,19 +80,13 @@ export async function fetchPapers({source, author, query, from='2015-01-01', unt
   }
   if (author) params.set('query.author',author);
   const url = 'https://api.crossref.org/'+ (issn ? 'journals/'+issn+'/' : '')+'works?'+params;
-  let res = await fetch(url,{signal:AbortSignal.timeout(12000)});
-  if (res.status === 429 || res.status === 503) {
-    const delay = Math.min(5000, Math.max(1800, Number(res.headers.get('Retry-After')) * 1000));
-    await new Promise(resolve=>setTimeout(resolve, delay));
-    res = await fetch(url,{signal:AbortSignal.timeout(12000)});
-  }
-  if (!res.ok) throw Error('Crossref HTTP '+res.status);
-  const data = (await res.json()).message;
+  const data = await crossref(url);
   const normalize = s => s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z]/g,'');
   return {total:data['total-results'], papers:data.items.map(item => {
     const venue = source || Object.keys(journals).find(key => item.ISSN?.includes(journals[key]));
     if (!venue) return null;
     const result = classify(item,venue);
+    if (result && (result.date.slice(0,4) < from.slice(0,4) || (until && result.date > until))) return null;
     if (!result || !watchOnly) return result;
     const names = [author,watch.find(person=>person.query===author)?.name].filter(Boolean).map(normalize);
     return result.authors.some(name => names.includes(normalize(name))) ? result : null;

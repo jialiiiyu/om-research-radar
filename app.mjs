@@ -71,6 +71,7 @@ function paperCard(p) {
   const names = p.authors.filter(Boolean);
   if (names.length) byline.append(el('span',names.join(' · ')));
   byline.append(el('span',p.citations == null ? '引用暂缺' : '引用 '+p.citations));
+  if (!p.model.length) byline.append(el('span','方法待核查'));
   card.append(byline,tags(p.tags,p.model));
   const actions = el('div',null,'actions');
   actions.append(link(p.source==='SSRN'?'SSRN 论文页':'期刊原文',doi(p)));
