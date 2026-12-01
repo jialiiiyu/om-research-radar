@@ -1,3 +1,5 @@
+import {classifyResearch} from './taxonomy.mjs';
+
 export const journals = {
   'Management Science':'0025-1909', 'M&SOM':'1523-4614', 'Marketing Science':'0732-2399',
   'POM':'1059-1478', 'JOM':'0272-6963', 'Operations Research':'0030-364X', 'ISR':'1047-7047',
@@ -26,21 +28,23 @@ const keys = (rules, input) => Object.keys(rules).filter(key => rules[key].test(
 const dateOf = parts => parts?.map((n,i) => String(n).padStart(i ? 2 : 4,'0')).join('-') || '';
 const strongOM = /\binventor(?:y|ies)\b|supply chain|revenue management|queueing|queuing|fulfillment|procurement|stockout|assortment|service system|production capacity|food delivery|last.mile|logistics|order allocation|operational decision|dispatch/i;
 const omText = /inventory|supply chain|marketplace|service system|food delivery|pricing|retail|manufactur|production|operational|capacity|logistics|platform|customer|order|queue/i;
+const editorial = /^(?:EXPRESS:\s*)?(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to|the evolution of empirical scholarship)/i;
 let pendingRequest = Promise.resolve();
 async function crossref(url) {
   const request = pendingRequest.then(async () => {
-    let response = await fetch(url,{signal:AbortSignal.timeout(12000)});
-    if (response.status === 429 || response.status === 503) {
-      const delay = Math.min(5000, Math.max(1800, Number(response.headers.get('Retry-After')) * 1000));
-      await response.body?.cancel();
-      await new Promise(resolve=>setTimeout(resolve, delay));
-      response = await fetch(url,{signal:AbortSignal.timeout(12000)});
+    for (let attempt=0;attempt<4;attempt++) {
+      try {
+        const response = await fetch(url,{signal:AbortSignal.timeout(45000)});
+        if (response.ok) return (await response.json()).message;
+        await response.body?.cancel();
+        const error = Error('Crossref HTTP '+response.status);
+        if (response.status!==429 && response.status<500) throw Object.assign(error,{permanent:true});
+        throw error;
+      } catch (error) {
+        if (error.permanent || attempt===3) throw error;
+        await new Promise(resolve=>setTimeout(resolve,1500*2**attempt));
+      }
     }
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw Error('Crossref HTTP '+response.status);
-    }
-    return (await response.json()).message;
   });
   pendingRequest = request.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,250)));
   return request;
@@ -51,19 +55,27 @@ export function classify(item, source) {
   const body = title + ' ' + abstract + ' ' + (item.subject || []).join(' ');
   const tags = keys(topics, body);
   const model = keys(methods, body);
+  const research = classifyResearch(title,abstract);
   const core = ['M&SOM','POM','JOM','Operations Research'].includes(source);
   const broad = ['Management Science','Marketing Science','ISR','SSRN'].includes(source);
-  const operational = core ? Boolean(tags.length) : broad ? strongOM.test(body) || (tags.length >= 2 && omText.test(body)) : strongOM.test(body);
+  const operational = core ? Boolean(tags.length || research.topics.length) :
+    broad ? strongOM.test(body) || (tags.length >= 2 && omText.test(body)) || (research.topics.length > 0 && omText.test(body)) :
+      strongOM.test(body) || (research.topics.length >= 2 && omText.test(body));
   const date = dateOf(item['published-online']?.['date-parts']?.[0] || item.posted?.['date-parts']?.[0] || item.published?.['date-parts']?.[0] || item.issued?.['date-parts']?.[0]);
   const doi = item.DOI?.toLowerCase();
   if (!doi || !title || !operational || !date || date < '2015' || date > new Date().toISOString().slice(0,10) ||
-    /^(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to)|evolution of empirical scholarship/i.test(title) ||
+    editorial.test(title) ||
     ['editorial','review-article','correction','retraction'].includes(item.subtype)) return null;
   const authors = (item.author || []).map(a => [a.given,a.family].filter(Boolean).join(' ')).filter(Boolean);
+  const affiliations = (item.author || []).flatMap(a=>{
+    const name = [a.given,a.family].filter(Boolean).join(' ');
+    const institutions = [...new Set((a.affiliation || []).map(org=>plain(org.name)).filter(Boolean))];
+    return institutions.length ? [{name,institutions}] : [];
+  });
   if (!authors.length) return null;
   const open = item.license?.some(l => /^https?:\/\/creativecommons\.org\/(licenses|publicdomain)\//i.test(l.URL));
   const pdf = open ? item.link?.find(l => l['content-type'] === 'application/pdf' && /^https:\/\//i.test(l.URL))?.URL : null;
-  return {doi,title,source,date,authors,tags,model,abstract,citations:item['is-referenced-by-count'] ?? null,
+  return {doi,title,source,date,authors,tags,model,...research,affiliations,abstract,citations:item['is-referenced-by-count'] ?? null,
     pdf:pdf || null, relevance: Math.min(tags.length,4) + Math.min(model.length,3)*2 + (strongOM.test(title) ? 3 : 0)};
 }
 export async function fetchPapers({source, author, query, from='2015-01-01', until, rows=40, offset=0, order='latest', watchOnly=false}) {
@@ -92,9 +104,21 @@ export async function fetchPapers({source, author, query, from='2015-01-01', unt
     return result.authors.some(name => names.includes(normalize(name))) ? result : null;
   }).filter(Boolean)};
 }
+export async function fetchArchivePage(source,offset) {
+  const params = new URLSearchParams({
+    filter:'type:journal-article,from-pub-date:2015-01-01',
+    rows:300,offset,select:'DOI,title,author,published,published-online,abstract,subject,is-referenced-by-count,ISSN,type'
+  });
+  const result = await crossref('https://api.crossref.org/journals/'+journals[source]+'/works?'+params);
+  return {
+    total:result['total-results'],scanned:result.items.length,
+    papers:result.items.map(item=>classify(item,source)).filter(Boolean)
+  };
+}
 export function mergePapers(...lists) {
   const found = new Map();
   for (const paper of lists.flat()) {
+    if (editorial.test(paper.title)) continue;
     const old = found.get(paper.doi);
     const defined = Object.fromEntries(Object.entries(paper).filter(([,v]) => v !== null && v !== '' && (!Array.isArray(v) || v.length)));
     if (old?.date.startsWith(paper.date) && old.date.length > paper.date.length) defined.date = old.date;

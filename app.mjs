@@ -1,114 +1,293 @@
-import {journals,topics,methods,watch,refreshPapers,fetchPapers,mergePapers} from './sources.mjs';
+import {journals,mergePapers,watch} from './sources.mjs';
 import {seeds,practices} from './curated.mjs';
+import {researchMethods,researchTopics,withResearch} from './taxonomy.mjs';
+import {chinese,translatePaper} from './translation.mjs';
+import {el,link,doi,tags,translationLine,showPaper} from './paper-detail.mjs';
 
 const $ = id => document.getElementById(id);
-const read = key => {
-  try { return JSON.parse(localStorage.getItem('om-radar-'+key)); } catch { return null; }
-};
-const save = (key,value) => {
-  try { localStorage.setItem('om-radar-'+key,JSON.stringify(value)); } catch {}
-};
-const cache = read('papers');
-let papers = mergePapers(seeds,cache?.papers || []);
-let candidates = [];
-let lastSync = cache?.time || '';
+let snapshot = {papers:[],candidates:[],time:''};
+const catalog = new Map();
+const inFlight = new Map();
+let papers = seeds.map(withResearch);
 let view = 'papers';
 let limit = 20;
-let page = 0;
-let remoteMore = false;
-let searchKey = '';
-let busy = false;
+let searchRun = 0;
+let latestRequest;
+let visiblePapers = [];
+let activeScholar = '';
+let followedOnly = false;
+let readingMode = 'favorites';
+let pendingTopic = '';
+const format = new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'});
+const dialog = $('paper-dialog');
+function preferences(key) {
+  try { return new Map(JSON.parse(localStorage.getItem('om-radar-'+key) || '[]')); } catch { return new Map(); }
+}
+function savePreferences(key,value) {
+  try { localStorage.setItem('om-radar-'+key,JSON.stringify([...value])); }
+  catch { notice('浏览器存储暂不可用，当前更改仅在本次访问期间有效。'); }
+}
+const favorites = preferences('favorites');
+const notePapers = preferences('note-papers');
+const follows = preferences('scholars');
+const scholarKey = name=>name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const recommended = [...watch.map(x=>x.query || x.name),'Jing-Sheng Song','Luyi Yang','Yunan Liu','Gerard P. Cachon','Itai Ashlagi','Marshall L. Fisher'];
 
-function el(tag,content,className) {
-  const node = document.createElement(tag);
-  if (content != null) node.textContent = content;
-  if (className) node.className = className;
-  return node;
-}
-function link(text,url) {
-  const node = el('a',text);
-  node.href = url;
-  node.target = '_blank';
-  node.rel = 'noopener noreferrer';
-  return node;
-}
 function select(id,label,values) {
   $(id).replaceChildren(new Option(label,''),...values.map(v=>new Option(v,v)));
 }
-select('source','全部期刊与 SSRN',[...Object.keys(journals),'SSRN']);
-select('topic','全部主题',Object.keys(topics));
-select('method','全部方法',Object.keys(methods));
-const inferredMethod = new Option('已有建模方法标签','inferred',true,true);
-$('method').add(inferredMethod,1);
-$('method').value = 'inferred';
-select('year','2015 年起',Array.from({length:new Date().getFullYear()-2014},(_,i)=>String(new Date().getFullYear()-i)));
-if (new URLSearchParams(location.search).get('evidence') === 'fulltext') $('evidence').value = 'fulltext';
-$('auto').checked = read('auto') ?? true;
-const format = new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'});
-function status(message) {
-  $('status').textContent = message || (lastSync ? '数据更新 '+format.format(new Date(lastSync)) : '正在使用初始论文库');
+function grouped(id,label,groups) {
+  $(id).replaceChildren(new Option(label,''));
+  for (const [group,options] of Object.entries(groups)) {
+    const node = el('optgroup');
+    node.label = group;
+    node.append(...Object.keys(options).map(name=>new Option(name,name)));
+    $(id).append(node);
+  }
 }
+select('source','全部期刊与 SSRN',[...Object.keys(journals),'SSRN']);
+const years = Array.from({length:new Date().getFullYear()-2014},(_,i)=>String(new Date().getFullYear()-i));
+select('year','2015 年起',years);
+select('year-start','不限起始年',years);
+select('year-end','不限结束年',years);
+grouped('topic','全部主题',researchTopics);
+grouped('method','全部方法',researchMethods);
+try { $('auto').checked = localStorage.getItem('om-radar-auto-update') !== 'off'; } catch { $('auto').checked = true; }
+
 function notice(message='') {
   $('notice').hidden = !message;
   $('notice').textContent = message;
 }
-function doi(p) {return 'https://doi.org/'+p.doi.split('/').map(encodeURIComponent).join('/');}
-function tags(topics,model=[]) {
-  const wrap = el('div',null,'tags');
-  topics.forEach(t=>wrap.append(el('span',t,'tag')));
-  model.forEach(t=>wrap.append(el('span',t,'tag method')));
-  return wrap;
+async function json(path) {
+  const response = await fetch(new URL(path,import.meta.url),{cache:'no-cache',signal:AbortSignal.timeout(25000)});
+  if (!response.ok) throw Error('HTTP '+response.status);
+  return response.json();
 }
-function heading(p,titleLink) {
+function rebuild() {
+  papers = mergePapers(...catalog.values(),seeds,snapshot.papers).map(withResearch);
+}
+async function refresh() {
+  if (latestRequest) return latestRequest;
+  $('refresh').disabled = true;
+  latestRequest = (async()=>{
+    try {
+      snapshot = await json('./snapshot.json');
+      rebuild();
+      $('status').textContent = snapshot.time ? '最近更新 '+format.format(new Date(snapshot.time)) : '近期索引已载入';
+      render();
+    } catch {
+      $('status').textContent = '近期快照暂未连通，历史索引仍可检索。';
+    } finally {
+      latestRequest = null;
+      $('refresh').disabled = false;
+    }
+  })();
+  return latestRequest;
+}
+function loadSource(source) {
+  if (catalog.has(source)) return Promise.resolve();
+  if (inFlight.has(source)) return inFlight.get(source);
+  const request = json('./catalog/'+journals[source]+'.json')
+    .then(rows=>catalog.set(source,rows))
+    .finally(()=>inFlight.delete(source));
+  inFlight.set(source,request);
+  return request;
+}
+async function search() {
+  const token = ++searchRun;
+  if (view==='practice' || view==='topics') return;
+  const source = $('source').value;
+  if (source==='SSRN') {
+    $('search-button').removeAttribute('aria-busy');
+    notice('SSRN 显示追踪作者的近期工作论文。');
+    return;
+  }
+  const saved = readingMode==='notes'?notePapers:favorites;
+  const venues = source?[source]:view==='favorites'?[...new Set(saved.values())].filter(venue=>journals[venue]):Object.keys(journals);
+  const missing = venues.filter(venue=>!catalog.has(venue));
+  if (!missing.length) {
+    $('search-button').removeAttribute('aria-busy');
+    return notice();
+  }
+  notice('正在载入期刊历史索引…');
+  $('search-button').setAttribute('aria-busy','true');
+  const results = await Promise.allSettled(missing.map(loadSource));
+  rebuild();
+  render();
+  if (token!==searchRun) return;
+  $('search-button').removeAttribute('aria-busy');
+  const failed = results.filter(result=>result.status==='rejected').length;
+  notice(failed ? failed+' 本期刊的历史索引暂未载入，可再次检索重试。' : '');
+}
+function heading(p) {
   const card = el('article',null,'card');
   const meta = el('div',null,'meta');
   meta.append(el('strong',p.source),el('time',p.date));
-  const h = el('h3');
-  h.append(titleLink ? link(p.title,titleLink) : p.title);
-  card.append(meta,h);
+  card.append(meta);
   return card;
 }
-function paperCard(p) {
-  const card = heading(p,doi(p));
-  const byline = el('div',null,'byline');
-  const names = p.authors.filter(Boolean);
-  if (names.length) byline.append(el('span',names.join(' · ')));
-  byline.append(el('span',p.citations == null ? '引用暂缺' : '引用 '+p.citations));
-  if (!p.model.length) byline.append(el('span','方法待核查'));
-  card.append(byline,tags(p.tags,p.model));
+function filterBy(kind,value) {
+  const select = $(kind);
+  select.value = select.value===value?'':value;
+  if (dialog.open) dialog.close();
+  filterChanged();
+}
+function favoriteButton(p) {
+  const button = el('button',null,'button secondary');
+  button.type = 'button';
+  function update() {
+    const kept = favorites.has(p.doi);
+    button.textContent = kept?'已收藏':'收藏';
+    button.setAttribute('aria-pressed',String(kept));
+  }
+  button.addEventListener('click',()=>{
+    if (favorites.has(p.doi)) favorites.delete(p.doi); else favorites.set(p.doi,p.source);
+    savePreferences('favorites',favorites);
+    update();
+    render();
+  });
+  update();
+  return button;
+}
+function viewScholar(name) {
+  activeScholar = name;
+  followedOnly = false;
+  for (const key of ['query','source','year','year-start','year-end','method','topic']) $(key).value = '';
+  if (dialog.open) dialog.close();
+  if (location.hash!=='#scholars') location.hash = 'scholars';
+  else {
+    limit = 20;
+    render();
+    void search();
+  }
+}
+function scholarLink(name) {
+  const button = el('button',name,'title-button');
+  button.type = 'button';
+  button.addEventListener('click',()=>viewScholar(name));
+  return button;
+}
+function followButton(name) {
+  const key = scholarKey(name);
+  const button = el('button',null,'button secondary');
+  button.type = 'button';
+  function update() {
+    const followed = follows.has(key);
+    button.textContent = followed?'已关注':'关注';
+    button.setAttribute('aria-pressed',String(followed));
+  }
+  update();
+  button.addEventListener('click',()=>{
+    if (follows.has(key)) follows.delete(key); else follows.set(key,name);
+    savePreferences('scholars',follows);
+    update();
+    render();
+  });
+  return button;
+}
+function authorAction(name) {
+  const row = el('div',null,'actions');
+  row.append(scholarLink(name),followButton(name));
+  return row;
+}
+function renderScholars() {
+  const panel = $('scholar-panel');
+  panel.hidden = view!=='scholars';
+  if (panel.hidden) return;
+  const add = el('form',null,'scholar-add');
+  const input = el('input');
+  input.type = 'search';
+  input.placeholder = '输入作者署名';
+  input.setAttribute('aria-label','关注指定作者');
+  const submit = el('button','添加关注','button secondary');
+  add.append(input,submit);
+  add.addEventListener('submit',event=>{
+    event.preventDefault();
+    const name = input.value.trim();
+    const key = scholarKey(name);
+    if (!key) return;
+    follows.set(key,name);
+    savePreferences('scholars',follows);
+    viewScholar(name);
+  });
+  const list = el('div',null,'scholar-list');
+  const names = new Map([...follows,...recommended.filter(name=>!follows.has(scholarKey(name))).map(name=>[scholarKey(name),name])]);
+  for (const name of names.values()) {
+    const card = el('div',null,'scholar');
+    const key = scholarKey(name);
+    const portfolio = papers.filter(p=>p.authors.some(author=>scholarKey(author)===key));
+    const latest = portfolio.reduce((date,p)=>p.date>date?p.date:date,'');
+    card.append(el('strong',name),el('p',portfolio.length?'已载入 '+portfolio.length+' 篇 · 最新 '+latest:'查看索引中的论文','topic-count'),
+      authorActionForCard(name));
+    list.append(card);
+  }
+  const feed = el('button',followedOnly?'显示全部论文':'只看已关注学者','button secondary');
+  feed.type = 'button';
+  feed.setAttribute('aria-pressed',String(followedOnly));
+  feed.addEventListener('click',()=>{
+    followedOnly = !followedOnly;
+    activeScholar = '';
+    limit = 20;
+    render();
+    void search();
+  });
+  panel.replaceChildren(el('p','关注作者后，可以集中查看他们在站内索引中的论文。','muted'),add,list,feed);
+}
+function authorActionForCard(name) {
   const actions = el('div',null,'actions');
-  actions.append(link(p.source==='SSRN'?'SSRN 论文页':'期刊原文',doi(p)));
-  if (p.pdf) actions.append(link('公开全文 PDF',p.pdf));
+  const browse = el('button','查看论文','button secondary');
+  browse.type = 'button';
+  browse.setAttribute('aria-label','查看 '+name+' 的论文');
+  browse.addEventListener('click',()=>viewScholar(name));
+  actions.append(followButton(name),browse);
+  return actions;
+}
+function openPaper(p) {
+  const topic = p.topics.find(value=>practices.some(practice=>practice.tags.includes(value)));
+  const options = {onRelated:openPaper,onTitle:render,onFilter:filterBy,favorite:favoriteButton,scholar:authorAction,
+    onNote:(paper,hasNote)=>{
+      if (notePapers.has(paper.doi)===hasNote) return;
+      if (hasNote) notePapers.set(paper.doi,paper.source); else notePapers.delete(paper.doi);
+      savePreferences('note-papers',notePapers);
+      if (view==='favorites') render();
+    },
+    onPractice:topic?()=>browseTopic(topic,'practice'):null};
+  showPaper(p,papers,options);
+  if (journals[p.source] && !catalog.has(p.source)) {
+    void loadSource(p.source).then(()=>{
+      rebuild();
+      const richer = papers.find(candidate=>candidate.doi===p.doi);
+      if (richer && dialog.open && $('paper-title').textContent===p.title &&
+          document.activeElement?.tagName!=='TEXTAREA') showPaper(richer,papers,options);
+    }).catch(()=>{});
+  }
+}
+function paperCard(p) {
+  const card = heading(p);
+  const h = el('h3');
+  const title = el('button',p.title,'title-button');
+  title.type = 'button';
+  title.addEventListener('click',()=>openPaper(p));
+  h.append(title);
+  const byline = el('div',null,'byline');
+  p.authors.filter(Boolean).forEach(name=>byline.append(scholarLink(name)));
+  if (p.citations != null) byline.append(el('span','引用 '+p.citations));
+  const actions = el('div',null,'actions');
+  actions.append(link(p.source==='SSRN'?'SSRN 原文':'期刊原文',doi(p)),favoriteButton(p));
+  card.append(h,translationLine(p,'title'),byline);
+  if (p.topics.length || p.methods.length) card.append(tags(p.topics,p.methods,filterBy));
   card.append(actions);
-  if (p.abstract) {
-    const details = el('details');
-    details.append(el('summary','站内摘要'),el('p',p.abstract));
-    card.append(details);
-  }
-  if (p.pdf) {
-    const details = el('details');
-    const pdf = el('iframe');
-    pdf.title = p.title+' · 公开全文';
-    pdf.className = 'pdf';
-    pdf.referrerPolicy = 'no-referrer';
-    details.append(el('summary','站内预览 PDF'),link('在新标签页打开全文',p.pdf));
-    details.addEventListener('toggle',()=>{
-      if (details.open && !pdf.isConnected) {
-        pdf.src = p.pdf;
-        details.append(pdf);
-      }
-    });
-    card.append(details);
-  }
   return card;
 }
 function practiceCard(p) {
   const card = heading(p);
-  card.append(el('p',p.evidence,'evidence'),tags(p.tags));
+  card.append(el('h3',p.title),el('p',p.evidence,'evidence'),tags(p.tags,[],filterBy));
   const actions = el('div',null,'actions');
   actions.append(link('媒体原文',p.url),el('span',p.region),el('span','初筛文献 '+p.checked));
   const details = el('details');
-  details.append(el('summary','建模切入点与相邻文献'),el('p',p.model),el('p',p.gap));
+  details.append(el('summary','建模切入点与相邻文献'),el('h4','决策与模型'),el('p',p.model),
+    el('h4','与现有研究的距离'),el('p',p.gap));
+  if (p.observe) details.append(el('h4','可观察数据'),el('p',p.observe));
   const refs = el('ul');
   for (const [label,url] of p.related) {
     const item = el('li');
@@ -116,39 +295,127 @@ function practiceCard(p) {
     refs.append(item);
   }
   details.append(refs,el('p','检索词 · '+p.keywords));
+  const paperSearch = el('button','查找同主题论文','button secondary');
+  paperSearch.type = 'button';
+  paperSearch.addEventListener('click',()=>browseTopic(p.tags[0],'papers'));
+  actions.append(paperSearch);
   card.append(actions,details);
   return card;
 }
-function matchQuery(query,text) {
+function matches(query,text) {
   const words = query.toLowerCase().trim().replace(/^https?:\/\/doi\.org\//,'').split(/\s+/);
-  return words.every(word=>text.toLowerCase().includes(word));
+  const normalized = text.toLowerCase().replace(/[‐‑–—]/g,'-');
+  return words.every(word=>normalized.includes(word));
+}
+function browseTopic(topic,route) {
+  if (dialog.open) dialog.close();
+  for (const id of ['query','source','year','year-start','year-end','method','region']) $(id).value = '';
+  pendingTopic = topic;
+  if (location.hash==='#'+route) {
+    $('topic').value = pendingTopic;
+    pendingTopic = '';
+    filterChanged();
+  } else location.hash = route;
+}
+function renderTopics() {
+  const recentDate = new Date();
+  recentDate.setMonth(recentDate.getMonth()-6);
+  const since = recentDate.toISOString().slice(0,10);
+  const groups = Object.values(researchTopics).flatMap(Object.keys);
+  const recentPapers = snapshot.papers.filter(p=>p.date>=since).map(withResearch);
+  const statistics = groups.map(topic=>({topic,
+    recent:recentPapers.filter(p=>p.topics.includes(topic)).length,
+    cases:practices.filter(p=>p.tags.includes(topic)).length}))
+    .filter(row=>row.recent || row.cases).sort((a,b)=>b.recent-a.recent || b.cases-a.cases);
+  const cards = statistics.map(row=>{
+    const card = el('article',null,'scholar');
+    const topic = el('button',row.topic,'title-button');
+    topic.type = 'button';
+    topic.addEventListener('click',()=>browseTopic(row.topic,'papers'));
+    card.append(topic,el('p',row.recent+' 篇近期论文 · '+row.cases+' 个精选实践','topic-count'));
+    if (row.cases) {
+      const practice = el('button','查看实践','translation-action');
+      practice.type = 'button';
+      practice.addEventListener('click',()=>browseTopic(row.topic,'practice'));
+      card.append(practice);
+    }
+    return card;
+  });
+  const list = el('div',null,'scholar-list');
+  list.append(...cards);
+  $('count').textContent = '按最近六个月的站点快照统计';
+  $('results').replaceChildren(list);
+  $('active-filters').hidden = $('more').hidden = $('translate-page').hidden = true;
+}
+function renderReading() {
+  const panel = $('reading-panel');
+  panel.hidden = view!=='favorites';
+  if (panel.hidden) return;
+  panel.replaceChildren(...[['favorites','已收藏 '+favorites.size],['notes','有笔记 '+notePapers.size]].map(([mode,label])=>{
+    const button = el('button',label,'button secondary');
+    button.type = 'button';
+    button.setAttribute('aria-pressed',String(readingMode===mode));
+    button.addEventListener('click',()=>{readingMode=mode;limit=20;render();void search();});
+    return button;
+  }));
 }
 function render() {
-  const query = $('query').value;
+  const query = $('query').value.trim();
   const topic = $('topic').value;
   const source = $('source').value;
   const year = $('year').value;
+  const start = $('year-start').value;
+  const end = $('year-end').value;
   const method = $('method').value;
   const sort = $('sort').value;
+  const isPapers = view!=='practice';
+  const solo = scholarKey(activeScholar);
+  renderScholars();
+  renderReading();
+  if (view==='topics') return renderTopics();
+  const saved = readingMode==='notes'?notePapers:favorites;
   const filtered = view==='practice'
     ? practices.filter(p=>(!$('region').value || p.region===$('region').value) && (!topic || p.tags.includes(topic)) &&
-      matchQuery(query,[p.title,p.source,p.evidence,p.model,p.gap,p.keywords,...p.tags].join(' ')))
-    : papers.filter(p=>(!source || p.source===source) && (!year || p.date.startsWith(year)) &&
-      (!method || (method==='inferred' ? p.model.length : p.model.includes(method))) && (!topic || p.tags.includes(topic)) && (!$('evidence').value || p.pdf) &&
-      (remoteMatches.has(p.doi) || matchQuery(query,[p.title,p.doi,p.source,p.abstract,...p.authors,...p.tags,...p.model].join(' '))));
+      matches(query,[p.title,p.source,p.evidence,p.model,p.gap,p.keywords,...p.tags].join(' ')))
+    : papers.filter(p=>(view!=='favorites' || saved.has(p.doi)) &&
+      (view!=='scholars' || (!solo && !followedOnly) || p.authors.some(name=>solo?scholarKey(name)===solo:follows.has(scholarKey(name)))) &&
+      (!source || p.source===source) && (!year || p.date.startsWith(year)) &&
+      (!start || p.date.slice(0,4)>=start) && (!end || p.date.slice(0,4)<=end) &&
+      (!method || p.methods.includes(method)) && (!topic || p.topics.includes(topic)) &&
+      (!query || matches(query,[p.title,p.doi,p.source,p.abstract,...p.authors,...p.topics,...p.methods,
+        /\p{Script=Han}/u.test(query)?chinese(p.doi,'title'):''].join(' '))));
   filtered.sort((a,b)=>{
-    if (view==='papers' && sort==='citations') return (b.citations ?? -1)-(a.citations ?? -1) || b.date.localeCompare(a.date);
-    if (view==='papers' && sort==='relevance') return (Number(matchQuery(query,b.title))-Number(matchQuery(query,a.title))) || b.relevance-a.relevance || b.date.localeCompare(a.date);
+    if (isPapers && sort==='citations') return (b.citations ?? -1)-(a.citations ?? -1) || b.date.localeCompare(a.date);
+    if (isPapers && sort==='relevance') return (Number(matches(query,b.title))-Number(matches(query,a.title))) ||
+      (b.relevance ?? 0)-(a.relevance ?? 0) || b.date.localeCompare(a.date);
     return b.date.localeCompare(a.date);
   });
-  $('count').textContent = view==='papers' ? filtered.length+' 篇符合筛选 · 已载入 '+papers.length+' 篇' : filtered.length+' 个研究问题 · 文献缺口待进一步核查';
-  const shown = filtered.slice(0,limit).map(view==='papers'?paperCard:practiceCard);
-  if (!shown.length) shown.push(el('p',view==='papers'?'暂无匹配结果。可调整筛选或使用在线检索。':'暂无匹配的商业实践。','empty'));
-  if (view==='practice' && candidates.length) {
+  $('count').textContent = isPapers ? filtered.length+' 篇论文 · 已载入 '+papers.length+' 篇题录' :
+    filtered.length+' 个研究问题 · 文献缺口待进一步核查';
+  visiblePapers = isPapers?filtered.slice(0,limit):[];
+  const shown = filtered.slice(0,limit).map(isPapers?paperCard:practiceCard);
+  $('translate-page').hidden = !isPapers || !visiblePapers.some(p=>!chinese(p.doi,'title'));
+  if (!shown.length) shown.push(el('p',!isPapers?'暂无匹配的商业实践。':view==='favorites' && !saved.size?
+    (readingMode==='notes'?'在详情中做过笔记的论文会显示在这里。':'收藏的论文会显示在这里。'):'当前索引暂无匹配。可以调整筛选条件。','empty'));
+  const chips = $('active-filters');
+  const remove = [];
+  for (const [id,value] of [['source',source],['year',year],['year-start',start],['year-end',end],['topic',topic],['method',method]]) {
+    if (value && (isPapers || id==='topic')) remove.push([value,()=>filterBy(id,value)]);
+  }
+  if (view==='scholars' && activeScholar) remove.push([activeScholar,()=>{activeScholar='';render();}]);
+  chips.replaceChildren(...remove.map(([label,clear])=>{
+    const chip = el('button',label+' ×','tag');
+    chip.type = 'button';
+    chip.setAttribute('aria-label','清除筛选 '+label);
+    chip.addEventListener('click',clear);
+    return chip;
+  }));
+  chips.hidden = !remove.length;
+  if (view==='practice' && snapshot.candidates.length) {
     const details = el('details',null,'coverage');
     details.append(el('summary','近期媒体线索 · 待筛查'));
     const list = el('ul');
-    candidates.filter(c=>matchQuery(query,c.title+' '+c.source)).slice(0,18).forEach(c=>{
+    snapshot.candidates.filter(c=>matches(query,c.title+' '+c.source)).slice(0,18).forEach(c=>{
       const item = el('li');
       item.append(link(c.title,c.url),' · '+c.source+' · '+c.date);
       list.append(item);
@@ -159,108 +426,81 @@ function render() {
     }
   }
   $('results').replaceChildren(...shown);
-  $('more').hidden = view==='practice' || !(filtered.length>limit || remoteMore);
-  $('more').textContent = filtered.length>limit ? '显示更多论文' : '检索下一批';
-  $('more').dataset.remote = String(filtered.length<=limit);
-}
-function currentSearchKey() {
-  return [$('query').value.trim(),$('source').value,$('year').value,$('sort').value].join('\u0000');
-}
-let searchRun = 0;
-let remoteMatches = new Set();
-function resetSearch() {
-  searchRun++;
-  remoteMore = false;
-  page = 0;
-  limit = 20;
-  remoteMatches = new Set();
-  $('search-button').disabled = false;
-  $('more').disabled = false;
-}
-async function search(append=false) {
-  if (view!=='papers') return render();
-  const key = currentSearchKey();
-  if (!append || key!==searchKey) resetSearch();
-  searchKey = key;
-  const token = ++searchRun;
-  const source = $('source').value;
-  const options = {query:$('query').value.trim().replace(/^https?:\/\/doi\.org\//i,''),source,
-    from:($('year').value || '2015')+'-01-01',until:$('year').value && $('year').value+'-12-31',offset:page*40,rows:40,order:$('sort').value};
-  const ssrn = watch.map(person=>({...options,source:'SSRN',author:person.query || person.name,watchOnly:true,
-    from:options.from<'2023-01-01'?'2023-01-01':options.from}));
-  const jobs = source==='SSRN' ? ssrn : [options,...(!source && options.query?ssrn:[])];
-  $('search-button').disabled = true;
-  $('more').disabled = true;
-  notice('正在检索 Crossref…');
-  const results = [];
-  for (let i=0;i<jobs.length && token===searchRun;i+=3) results.push(...await Promise.allSettled(jobs.slice(i,i+3).map(fetchPapers)));
-  if (token!==searchRun) return;
-  const success = results.filter(result=>result.status==='fulfilled');
-  const received = success.flatMap(result=>result.value.papers);
-  received.forEach(p=>remoteMatches.add(p.doi));
-  papers = mergePapers(papers,received);
-  remoteMore = success.some(result=>result.value.total>(page+1)*40) && page<24;
-  if (success.length) page++;
-  notice(!success.length ? '在线检索失败，当前显示本地论文库。' :
-    '本批找到 '+received.length+' 篇候选论文。'+(success.length<jobs.length?'部分来源暂不可用。':''));
-  $('search-button').disabled = false;
-  $('more').disabled = false;
-  render();
-}
-async function refresh() {
-  if (busy) return;
-  busy = true;
-  $('refresh').disabled = true;
-  try {
-    const result = await refreshPapers((n,total)=>status('正在检索 '+n+' / '+total+' 个来源'));
-    papers = mergePapers(papers,result.papers);
-    if (result.papers.length) {
-      lastSync = new Date().toISOString();
-      save('papers',{time:lastSync,papers:papers.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,1500)});
-    }
-    status(result.failures.length ? (result.papers.length?'部分来源更新 · ':'在线更新失败 · ') + result.failures.length+' 个来源不可用' : '');
-  } finally {
-    busy = false;
-    $('refresh').disabled = false;
-    render();
-  }
+  $('more').hidden = view==='practice' || filtered.length<=limit;
 }
 function route() {
-  view = location.hash==='#practice'?'practice':'papers';
+  const names = {papers:'论文索引',scholars:'学者追踪',topics:'研究热点',favorites:'我的收藏',practice:'商业实践',ssrn:'SSRN 前沿'};
+  const route = location.hash.slice(1);
+  clearTimeout(inputTimer);
+  searchRun++;
+  view = Object.hasOwn(names,route)?route:'papers';
   const practice = view==='practice';
-  for (const name of ['papers','practice']) {
+  for (const name of Object.keys(names).filter(name=>name!=='ssrn')) {
     const tab = $('nav-'+name);
-    if (name===view) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current');
+    if (name===view || (view==='ssrn' && name==='papers')) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current');
   }
-  $('section-title').textContent = practice?'商业实践':'论文索引';
-  $('paper-filters').hidden = $('sort-label').hidden = $('coverage').hidden = $('search-button').hidden = practice;
+  $('section-title').textContent = names[view];
+  $('search-form').hidden = view==='topics';
+  $('paper-filters').hidden = $('sort-label').hidden = $('coverage').hidden = practice || view==='topics';
+  $('search-button').textContent = practice?'筛选实践':'检索论文';
   $('practice-filters').hidden = !practice;
   $('query').placeholder = practice?'实践、媒体或机制':'标题、作者或 DOI';
-  resetSearch();
-  $('more').disabled = false;
+  for (const id of ['query','source','year','year-start','year-end','method','region']) $(id).value = '';
+  $('topic').value = pendingTopic;
+  pendingTopic = '';
+  if (view==='ssrn') $('source').value = 'SSRN';
+  $('search-button').removeAttribute('aria-busy');
+  limit = 20;
   notice();
   render();
+  if (view==='favorites' || (view==='scholars' && (activeScholar || followedOnly)) || (view==='papers' && $('topic').value)) void search();
 }
-$('query').addEventListener('input',()=>{resetSearch();notice();render();});
-for (const id of ['source','year','sort']) $(id).addEventListener('change',()=>{resetSearch();notice();render();});
-for (const id of ['topic','evidence','method','region']) $(id).addEventListener('change',()=>{limit=20;render();});
-$('search-form').addEventListener('reset',()=>setTimeout(()=>{resetSearch();$('sort').value='latest';notice();render();},0));
-$('search-form').addEventListener('submit',event=>{event.preventDefault();void search();});
-$('more').addEventListener('click',()=>{if ($('more').dataset.remote==='true') void search(true); else {limit+=20;render();}});
+function filterChanged() {
+  limit = 20;
+  render();
+  if (view!=='practice' && ($('source').value || $('year').value || $('year-start').value || $('year-end').value ||
+      $('topic').value || $('method').value || $('sort').value!=='latest')) void search();
+}
+let inputTimer;
+$('query').addEventListener('input',()=>{
+  clearTimeout(inputTimer);
+  filterChanged();
+  if (view!=='practice' && $('query').value.trim()) inputTimer = setTimeout(search,350);
+});
+for (const id of ['source','year','year-start','year-end','sort','topic','method','region']) $(id).addEventListener('change',()=>{
+  if (id==='year' && $('year').value) $('year-start').value = $('year-end').value = '';
+  if ((id==='year-start' || id==='year-end') && $(id).value) $('year').value = '';
+  filterChanged();
+});
+$('search-form').addEventListener('reset',()=>setTimeout(()=>{limit=20;$('sort').value='latest';notice();render();},0));
+$('search-form').addEventListener('submit',event=>{event.preventDefault();clearTimeout(inputTimer);void search();});
+$('more').addEventListener('click',()=>{limit+=20;render();});
 $('refresh').addEventListener('click',refresh);
-$('auto').addEventListener('change',()=>{save('auto',$('auto').checked);if ($('auto').checked) void refresh();});
-window.addEventListener('hashchange',route);
-status();
-route();
-try {
-  const response = await fetch('./snapshot.json',{cache:'no-cache'});
-  if (response.ok) {
-    const snapshot = await response.json();
-    papers = mergePapers(seeds,snapshot.papers || [],papers);
-    candidates = snapshot.candidates || [];
-    if (snapshot.time > lastSync) lastSync = snapshot.time;
-    status();
+$('auto').addEventListener('change',()=>{
+  try { localStorage.setItem('om-radar-auto-update',$('auto').checked?'on':'off'); } catch {}
+  if ($('auto').checked) void refresh();
+});
+$('close-paper').addEventListener('click',()=>dialog.close());
+$('translate-page').addEventListener('click',async()=>{
+  const batch = visiblePapers.filter(p=>!chinese(p.doi,'title')).slice(0,20);
+  if (!batch.length) return;
+  $('translate-page').disabled = true;
+  try {
+    for (let i=0;i<batch.length;i++) {
+      $('translate-page').textContent = '翻译标题 '+(i+1)+' / '+batch.length;
+      await translatePaper(batch[i],'title');
+    }
     render();
+  } catch {
+    render();
+    notice('部分译文暂未生成，可点击单篇标题下方的按钮重试。');
+  } finally {
+    $('translate-page').disabled = false;
+    $('translate-page').textContent = '翻译当前页标题';
   }
-} catch {}
-if ($('auto').checked && (!cache?.time || Date.now()-Date.parse(cache.time)>1800000)) void refresh();
+});
+window.addEventListener('hashchange',route);
+setInterval(()=>{if ($('auto').checked && !document.hidden) void refresh();},10*60*1000);
+route();
+$('status').textContent = '正在加载近期论文…';
+void refresh();

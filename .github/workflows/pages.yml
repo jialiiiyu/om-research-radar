@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: '23 1 * * *'
   workflow_dispatch:
+    inputs:
+      rebuild_catalog:
+        description: Rebuild the historical journal catalog
+        type: boolean
+        default: false
 permissions:
   contents: write
   pages: write
@@ -28,20 +33,26 @@ jobs:
       - name: Refresh paper and media snapshot
         continue-on-error: true
         run: node update.mjs
-      - name: Retain refreshed snapshot
+      - name: Refresh historical catalog
+        if: inputs.rebuild_catalog || github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          REBUILD_CATALOG: ${{ inputs.rebuild_catalog }}
         run: |
-          if [ -f snapshot.json ]; then
-            git add snapshot.json
-            if ! git diff --cached --quiet; then
-              git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh research snapshot'
-              git push
-            fi
+          if [ "$REBUILD_CATALOG" = true ] || [ "$(date -u +%d)" = 01 ]; then node archive.mjs; fi
+      - name: Retain refreshed indexes
+        run: |
+          git add snapshot.json catalog/*.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh research indexes'
+            git push
           fi
       - uses: actions/configure-pages@v5
       - name: Assemble static website
         run: |
           mkdir -p dist
-          cp index.html style.css app.mjs curated.mjs sources.mjs dist/
+          cp index.html style.css app.mjs curated.mjs sources.mjs taxonomy.mjs translation.mjs translation-worker.mjs paper-detail.mjs dist/
+          cp -R catalog dist/
           if [ -f snapshot.json ]; then cp snapshot.json dist/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
