@@ -103,7 +103,7 @@ async function loadChinese(shard) {
 }
 async function refresh() {
   if (latestRequest) return latestRequest;
-  $('refresh').disabled = true;
+  $('read-latest').disabled = true;
   latestRequest = (async()=>{
     try {
       const [next] = await Promise.all([json('./snapshot.json'),loadChinese('recent').catch(()=>{})]);
@@ -115,7 +115,7 @@ async function refresh() {
       $('status').textContent = '近期快照暂未连通，历史索引仍可检索。';
     } finally {
       latestRequest = null;
-      $('refresh').disabled = false;
+      $('read-latest').disabled = false;
     }
   })();
   return latestRequest;
@@ -679,14 +679,30 @@ for (const id of ['source','year-start','year-end','sort','topic','method','regi
 });
 $('search-form').addEventListener('reset',()=>setTimeout(()=>{paperPage=1;$('sort').value='latest';notice();render();},0));
 $('search-form').addEventListener('submit',event=>{event.preventDefault();clearTimeout(inputTimer);void search();});
-$('refresh').addEventListener('click',refresh);
+$('refresh').addEventListener('click',()=>{
+  $('refresh-result').textContent = $('status').textContent;
+  $('refresh-dialog').showModal();
+});
+$('read-latest').addEventListener('click',async()=>{
+  window.dispatchEvent(new Event('radar-check-release'));
+  await refresh();
+  $('refresh-result').textContent = $('status').textContent;
+});
+window.addEventListener('focus',()=>{
+  if ($('refresh-dialog').open) $('read-latest').click();
+});
 $('auto').addEventListener('change',()=>{
   try { localStorage.setItem('om-radar-auto-update',$('auto').checked?'on':'off'); } catch {}
   if ($('auto').checked) void refresh();
 });
 $('close-paper').addEventListener('click',()=>dialog.close());
 window.addEventListener('hashchange',route);
-setInterval(()=>{if ($('auto').checked && !document.hidden) void refresh();},10*60*1000);
+setInterval(()=>{
+  if ($('auto').checked && !document.hidden) {
+    window.dispatchEvent(new Event('radar-check-release'));
+    void refresh();
+  }
+},10*60*1000);
 route();
 $('status').textContent = '正在加载近期论文…';
 void refresh();

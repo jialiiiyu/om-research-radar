@@ -103,6 +103,11 @@ summary{cursor:pointer}
 .translation-action:hover{text-decoration:underline}
 dialog{color:var(--ink);width:min(960px,calc(100% - 30px));max-height:calc(100% - 32px);border:1px solid var(--line);padding:0;border-radius:15px;box-shadow:0 16px 80px #23324435}
 dialog::backdrop{background:#192e4266}
+#refresh-dialog{width:min(530px,calc(100% - 30px))}
+.refresh-options{padding:19px clamp(16px,4vw,30px) 22px}
+.refresh-options p{margin:0 0 10px}
+.refresh-options a.button{display:inline-flex;align-items:center}
+#refresh-result{margin:12px 0 0;font-size:.9rem}
 .detail-bar{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:10px clamp(16px,4vw,36px);background:#f6f9fb;border-bottom:1px solid var(--line);color:var(--muted);z-index:1}
 #paper-detail{padding:22px clamp(16px,4vw,36px) 32px}
 #paper-title{font-size:clamp(1.4rem,3.2vw,2.15rem);line-height:1.25;margin:6px 0}

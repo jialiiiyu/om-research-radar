@@ -39,6 +39,7 @@ const checkRelease = `<script>
     } catch {}
   };
   void check();
+  window.addEventListener('radar-check-release', check);
   window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
 })();
 </script>`;
