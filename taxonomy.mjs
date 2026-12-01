@@ -50,7 +50,7 @@ export const researchTopics = {
     '人机协作与客服分流': /human.{0,8}ai|chatbot|human agent|customer support|contact center|call center/i,
     '双边平台与匹配': /two.sided|multi.sided|matching platform|platform competition|matching market|cross.network effect/i,
     '零工劳动与司机激励': /gig econom|gig work|courier|rideshar|ride.hail|driver incentives|independent contractor/i,
-    '外卖与即时零售': /meal delivery|food delivery|on.demand deliver|instant retail|order ahead|click.and.collect/i,
+    '外卖与即时零售': /meal delivery|food delivery|on.demand deliver|instant retail|quick[ -]commerce|dark stores?|order ahead|click.and.collect/i,
     '全渠道与门店履约': /omnichannel|buy.online.pick.up|ship.from.store|curbside pickup|in.store fulfillment|order ahead for pickup/i,
     '医疗运营与资源分配': /health ?care operations|hospital|patient flow|emergency department|organ allocation|operating room|bed allocation|clinical scheduling/i
   },
@@ -66,10 +66,10 @@ export const researchTopics = {
     '路径规划与末端配送': /vehicle routing|last.mile|dispatch|route optimization|delivery scheduling|fleet routing/i,
     '自动配送与机器人车队': /autonomous deliver|delivery robots?|autonomous vehicle fleet|unmanned deliver/i,
     '退货政策与逆向物流': /return policy|returnless|reverse logistics|refund|product return|consumer returns/i,
-    '易腐品与食品浪费': /food waste|perishab|expiration date|shelf life|fresh produce/i,
-    '循环经济与减排': /recycl|remanufactur|circular econ|reusable (?:packag|containers?|cups?|bottles?|materials?)|carbon emission|emissions trading|decarboniz/i,
+    '易腐品与食品浪费': /food waste|food rescue|surplus food|perishab|expiration date|shelf life|fresh produce/i,
+    '循环经济与减排': /recycl|remanufactur|circular econ|reverse vending|deposit[ -]refund|reusable (?:packag|containers?|cups?|bottles?|materials?)|carbon emission|emissions trading|decarboniz/i,
     '能源容量与电网调度': /grid interconnection|power grid|data cent(?:er|re)|battery swapp|charging station|demand response/i,
-    'AI 辅助运营决策': /generative ai|large language model|\bLLM(?:s)?\b|algorithmic pric|ai.?(?:enabled|powered|assisted)|artificial intelligence/i,
+    'AI 辅助运营决策': /generative ai|large language model|\bLLM(?:s)?\b|algorithmic pric|ai.?(?:enabled|powered|assisted)|artificial intelligence|agentic (?:shopping|purchasing|commerce)|ai shopping agents?/i,
     '需求预测与运营学习': /demand forecast|demand learning|censored demand|data.driven inventory|forecast accuracy/i
   }
 };

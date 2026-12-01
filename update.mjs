@@ -5,6 +5,10 @@ const snapshot = new URL('./snapshot.json',import.meta.url);
 const temporary = new URL('./snapshot.tmp',import.meta.url);
 const publishers = [
   ['Reuters','reuters.com','US','supply chain OR logistics OR delivery OR retailer'],
+  ['BBC','bbc.com','GB','food waste OR logistics OR retail OR energy capacity'],
+  ['CNBC','cnbc.com','US','shopping agent OR food retail OR supply chain OR fulfillment'],
+  ['CNA','channelnewsasia.com','SG','recycling OR food waste OR logistics OR retail'],
+  ['The Guardian','theguardian.com','GB','food waste OR retail OR datacentre OR logistics'],
   ['Financial Times','ft.com','GB','warehouse OR logistics OR supply chain OR retail'],
   ['Associated Press','apnews.com','US','retail OR delivery OR warehouse OR returns'],
   ['财新','caixin.com','CN','即时零售 OR 物流 OR 供应链 OR 退货'],

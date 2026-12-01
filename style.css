@@ -57,6 +57,7 @@ select{appearance:none;padding-right:28px;background-image:url("data:image/svg+x
 .tags{gap:6px;margin-top:12px}
 .tag{border:1px solid #d4e7ec;background:#f1f8fa;border-radius:5px;padding:1px 8px;color:#245a65;font-size:.82rem}
 .tag.method{color:var(--blue);border-color:#dae4f4;background:#f1f5fb}
+.practice-fields .tag{color:var(--muted);background:#f6f8fa;border-color:var(--line)}
 button.tag{font:inherit;font-size:.82rem}
 button.tag:hover,button.tag[aria-pressed=true]{border-color:var(--accent);background:#deedf4}
 .active-filters{margin:0 0 13px}

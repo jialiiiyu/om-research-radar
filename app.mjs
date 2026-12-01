@@ -50,6 +50,9 @@ function grouped(id,label,groups) {
   }
 }
 select('source','全部期刊与 SSRN',[...Object.keys(journals),'SSRN']);
+const uniqueLabels = values=>[...new Set(values)].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+select('region','全部地区',uniqueLabels(practices.map(p=>p.region)));
+select('industry','全部行业 / 领域',uniqueLabels(practices.flatMap(p=>p.industries)));
 const years = Array.from({length:new Date().getFullYear()-2014},(_,i)=>String(new Date().getFullYear()-i));
 select('year-start','2015',years.filter(year=>year!=='2015'));
 select('year-end',years[0],years.slice(1));
@@ -360,7 +363,10 @@ function authorActionForCard(name) {
   return actions;
 }
 function openPaper(p) {
-  const topic = p.topics.find(value=>practices.some(practice=>practice.tags.includes(value)));
+  const practiceTopics = p.topics.flatMap(topic=>{
+    const count = practices.filter(practice=>practice.tags.includes(topic)).length;
+    return count?[{label:topic+' · '+count+' 个实践',open:()=>browseTopic(topic,'practice')}]:[];
+  });
   const options = {onRelated:openPaper,onFilter:filterBy,favorite:favoriteButton,scholar:authorAction,
     onNote:(paper,hasNote)=>{
       if (notePapers.has(paper.doi)===hasNote) return;
@@ -368,7 +374,7 @@ function openPaper(p) {
       savePreferences('note-papers',notePapers);
       if (view==='favorites') render();
     },
-    onPractice:topic?()=>browseTopic(topic,'practice'):null};
+    practiceTopics};
   showPaper(p,papers,options);
   if (journals[p.source] && !catalog.has(p.source)) {
     void loadSource(p.source).then(()=>{
@@ -398,9 +404,19 @@ function paperCard(p) {
 }
 function practiceCard(p) {
   const card = heading(p);
-  card.append(el('h3',p.title),el('p',p.evidence,'evidence'),tags(p.tags,[],filterBy));
+  const fields = el('div',null,'tags practice-fields');
+  for (const [id,values] of [['region',[p.region]],['industry',p.industries]]) {
+    for (const value of values) {
+      const button = el('button',value,'tag');
+      button.type = 'button';
+      button.setAttribute('aria-pressed',String($(id).value===value));
+      button.addEventListener('click',()=>filterBy(id,value));
+      fields.append(button);
+    }
+  }
+  card.append(el('h3',p.title),fields,el('p',p.evidence,'evidence'),tags(p.tags,[],filterBy));
   const actions = el('div',null,'actions');
-  actions.append(link('媒体原文',p.url),el('span',p.region),el('span','初筛文献 '+p.checked));
+  actions.append(link('来源原文',p.url),el('span','初筛文献 '+p.checked));
   const details = el('details');
   details.append(el('summary','建模切入点与相邻文献'),el('h4','决策与模型'),el('p',p.model),
     el('h4','与现有研究的距离'),el('p',p.gap));
@@ -426,7 +442,7 @@ function matches(query,text) {
 }
 function browseTopic(topic,route) {
   if (dialog.open) dialog.close();
-  for (const id of ['query','source','year-start','year-end','method','region']) $(id).value = '';
+  for (const id of ['query','source','year-start','year-end','method','region','industry']) $(id).value = '';
   pendingTopic = topic;
   if (location.hash==='#'+route) {
     $('topic').value = pendingTopic;
@@ -495,7 +511,7 @@ function renderTopics() {
     if (people.children.length) card.append(el('p','近期活跃学者','topic-count'),people);
     if (examples.children.length) card.append(examples);
     if (row.cases) {
-      const practice = el('button','查看实践','translation-action');
+      const practice = el('button','查看 '+row.cases+' 个实践','translation-action');
       practice.type = 'button';
       practice.addEventListener('click',()=>browseTopic(row.topic,'practice'));
       card.append(practice);
@@ -542,9 +558,12 @@ function render() {
     return;
   }
   const saved = readingMode==='notes'?notePapers:favorites;
+  const region = $('region').value;
+  const industry = $('industry').value;
   const filtered = view==='practice'
-    ? practices.filter(p=>(!$('region').value || p.region===$('region').value) && (!topic || p.tags.includes(topic)) &&
-      matches(query,[p.title,p.source,p.evidence,p.model,p.gap,p.keywords,...p.tags].join(' ')))
+    ? practices.filter(p=>(!region || p.region===region) && (!industry || p.industries.includes(industry)) &&
+      (!topic || p.tags.includes(topic)) &&
+      matches(query,[p.title,p.source,p.region,p.evidence,p.model,p.gap,p.keywords,...p.industries,...p.tags].join(' ')))
     : papers.filter(p=>(view!=='favorites' || saved.has(p.doi)) &&
       (view!=='scholars' || (!solo && !followedOnly) || p.authors.some(name=>solo?scholarKey(name)===solo:follows.has(scholarKey(name)))) &&
       (!source || p.source===source) &&
@@ -571,6 +590,10 @@ function render() {
     const label = id==='year-start'?value+' 年起':id==='year-end'?'截至 '+value+' 年':value;
     if (value && (isPapers || id==='topic')) remove.push([label,()=>filterBy(id,value)]);
   }
+  if (view==='practice') {
+    if (region) remove.push([region,()=>filterBy('region',region)]);
+    if (industry) remove.push([industry,()=>filterBy('industry',industry)]);
+  }
   if (view==='scholars' && activeScholar) remove.push([activeScholar,()=>{activeScholar='';render();}]);
   chips.replaceChildren(...remove.map(([label,clear])=>{
     const chip = el('button',label+' ×','tag');
@@ -580,7 +603,7 @@ function render() {
     return chip;
   }));
   chips.hidden = !remove.length;
-  if (view==='practice' && snapshot.candidates.length) {
+  if (view==='practice' && !region && !industry && !topic && snapshot.candidates.length) {
     const details = el('details',null,'coverage');
     details.append(el('summary','近期媒体线索 · 待筛查'));
     const list = el('ul');
@@ -621,7 +644,7 @@ function route() {
   $('search-button').textContent = practice?'筛选实践':'检索论文';
   $('practice-filters').hidden = !practice;
   $('query').placeholder = practice?'实践、媒体或机制':'标题、作者或 DOI';
-  for (const id of ['query','source','year-start','year-end','method','region']) $(id).value = '';
+  for (const id of ['query','source','year-start','year-end','method','region','industry']) $(id).value = '';
   $('topic').value = pendingTopic;
   pendingTopic = '';
   if (view==='ssrn') $('source').value = 'SSRN';
@@ -645,7 +668,7 @@ $('query').addEventListener('input',()=>{
   filterChanged();
   if (view!=='practice' && $('query').value.trim()) inputTimer = setTimeout(search,350);
 });
-for (const id of ['source','year-start','year-end','sort','topic','method','region']) $(id).addEventListener('change',()=>{
+for (const id of ['source','year-start','year-end','sort','topic','method','region','industry']) $(id).addEventListener('change',()=>{
   const start = $('year-start').value || '2015';
   const end = $('year-end').value || years[0];
   if (start>end) {

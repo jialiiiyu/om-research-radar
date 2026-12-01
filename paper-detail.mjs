@@ -53,7 +53,7 @@ export function relatedPapers(p,pool) {
     return (sharedTopics || sharedWords>=2) && score ? [{candidate,score}] : [];
   }).sort((a,b)=>b.score-a.score || b.candidate.date.localeCompare(a.candidate.date)).slice(0,6).map(row=>row.candidate);
 }
-export function showPaper(p,pool,{onRelated,onFilter,onNote,onPractice,favorite,scholar}) {
+export function showPaper(p,pool,{onRelated,onFilter,onNote,practiceTopics,favorite,scholar}) {
   const dialog = document.getElementById('paper-dialog');
   const body = document.getElementById('paper-detail');
   const title = el('h2',p.title);
@@ -101,11 +101,15 @@ export function showPaper(p,pool,{onRelated,onFilter,onNote,onPractice,favorite,
   }
   left.append(section('关联论文',...(references.children.length?
     [el('p','按主题、方法和标题匹配','muted'),references]:[el('p','索引中暂无足够相近的论文。','muted')])));
-  if (onPractice) {
-    const openCases = el('button','按主题查看实践','button secondary');
-    openCases.type = 'button';
-    openCases.addEventListener('click',onPractice);
-    left.append(section('相关商业实践',openCases));
+  if (practiceTopics.length) {
+    const actions = el('div',null,'actions');
+    for (const {label,open} of practiceTopics) {
+      const button = el('button',label,'button secondary');
+      button.type = 'button';
+      button.addEventListener('click',open);
+      actions.append(button);
+    }
+    left.append(section('相关商业实践',actions));
   }
   const authors = el('ul',null,'aligned-list');
   for (const name of p.authors.filter(Boolean)) {
