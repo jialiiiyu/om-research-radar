@@ -54,7 +54,7 @@ export function classify(item, source) {
   const core = ['M&SOM','POM','JOM','Operations Research'].includes(source);
   const broad = ['Management Science','Marketing Science','ISR','SSRN'].includes(source);
   const operational = core ? Boolean(tags.length) : broad ? strongOM.test(body) || (tags.length >= 2 && omText.test(body)) : strongOM.test(body);
-  const date = dateOf(item['published-online']?.['date-parts']?.[0] || item.published?.['date-parts']?.[0] || item.posted?.['date-parts']?.[0] || item.issued?.['date-parts']?.[0]);
+  const date = dateOf(item['published-online']?.['date-parts']?.[0] || item.posted?.['date-parts']?.[0] || item.published?.['date-parts']?.[0] || item.issued?.['date-parts']?.[0]);
   const doi = item.DOI?.toLowerCase();
   if (!doi || !title || !operational || !date || date < '2015' || date > new Date().toISOString().slice(0,10) ||
     /^(editorial|in this issue|correction|erratum|retraction|letter to the editor|abstracts of|om forum|introduction to)|evolution of empirical scholarship/i.test(title) ||
@@ -73,7 +73,7 @@ export async function fetchPapers({source, author, query, from='2015-01-01', unt
   if (until) filter.push('until-pub-date:'+until);
   if (!issn && !isSSRN) filter.push(...Object.values(journals).map(id => 'issn:'+id));
   const params = new URLSearchParams({filter:filter.join(','),rows,offset});
-  if (order !== 'relevance') params.set('sort',order === 'citations' ? 'is-referenced-by-count' : 'published');
+  if (!watchOnly && order !== 'relevance') params.set('sort',order === 'citations' ? 'is-referenced-by-count' : 'published');
   if (query) {
     params.set('query.bibliographic',query);
     if (order === 'relevance') params.delete('sort');
@@ -97,6 +97,7 @@ export function mergePapers(...lists) {
   for (const paper of lists.flat()) {
     const old = found.get(paper.doi);
     const defined = Object.fromEntries(Object.entries(paper).filter(([,v]) => v !== null && v !== '' && (!Array.isArray(v) || v.length)));
+    if (old?.date.startsWith(paper.date) && old.date.length > paper.date.length) defined.date = old.date;
     found.set(paper.doi,{...paper,...old,...defined});
   }
   const published = new Set([...found.values()].filter(p=>p.source!=='SSRN').map(p=>p.title.toLowerCase().replace(/[^a-z0-9]/g,'')));
@@ -104,7 +105,7 @@ export function mergePapers(...lists) {
 }
 export async function refreshPapers(onProgress=()=>{}) {
   const jobs = [...Object.keys(journals).map(source=>({source,rows:75})),
-    ...watch.map(({name,query})=>({source:'SSRN',author:query || name,watchOnly:true,rows:40,from:'2023-01-01'}))];
+    ...watch.map(({name,query})=>({source:'SSRN',author:query || name,watchOnly:true,rows:60,from:'2023-01-01'}))];
   const output = [];
   const failures = [];
   let finished = 0;
