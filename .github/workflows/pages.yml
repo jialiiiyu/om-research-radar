@@ -31,6 +31,7 @@ jobs:
         with:
           node-version: '24'
       - name: Refresh paper and media snapshot
+        if: github.event_name != 'push'
         continue-on-error: true
         run: node update.mjs
       - name: Refresh historical catalog
@@ -40,9 +41,28 @@ jobs:
           REBUILD_CATALOG: ${{ inputs.rebuild_catalog }}
         run: |
           if [ "$REBUILD_CATALOG" = true ] || [ "$(date -u +%d)" = 01 ]; then node archive.mjs; fi
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'push'
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        if: github.event_name != 'push'
+        with:
+          path: .translation-cache/model
+          key: argos-en-zh-1.9
+      - name: Translate newly indexed papers
+        if: github.event_name != 'push'
+        run: |
+          python -m pip install ctranslate2==4.6.0 sentencepiece==0.2.1
+          if [ ! -d .translation-cache/model/translate-en_zh-1_9 ]; then
+            mkdir -p .translation-cache/model
+            curl -fLSs --connect-timeout 20 --max-time 180 --retry 3 https://argos-net.com/v1/translate-en_zh-1_9.argosmodel -o .translation-cache/en-zh.argosmodel
+            unzip -q -o .translation-cache/en-zh.argosmodel -d .translation-cache/model
+          fi
+          python translate-index.py .translation-cache/model/translate-en_zh-1_9
       - name: Retain refreshed indexes
         run: |
-          git add snapshot.json catalog/*.json
+          git add snapshot.json catalog/*.json zh/*.json
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh research indexes'
             git push

@@ -72,6 +72,12 @@ button.tag:hover,button.tag[aria-pressed=true]{border-color:var(--accent);backgr
 .topic-authors{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:.82rem;color:var(--accent)}
 .topic-papers{font-size:.86rem;margin-top:9px}
 .scholar-add{display:flex;align-items:center;gap:9px;max-width:475px}
+.scholar-controls{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.scholar-controls select{width:auto;max-width:100%}
+.scholar-add input{min-width:0}
+.scholar-add button{white-space:nowrap}
+.workspace:has(.filters[hidden]){grid-template-columns:minmax(0,1fr)}
+.author-works{margin-top:24px}
 .topic-count{color:var(--muted);font-size:.875rem;margin-bottom:0}
 #reading-panel{margin:0 0 16px}
 .paper-section-head{display:flex;align-items:start;justify-content:space-between;gap:8px}

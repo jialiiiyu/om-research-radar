@@ -1,3 +1,5 @@
 dist/
 snapshot.tmp
 catalog/*.tmp
+.translation-cache/
+zh/*.tmp

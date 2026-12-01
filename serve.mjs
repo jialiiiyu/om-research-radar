@@ -10,14 +10,13 @@ const files = {
   'taxonomy.mjs':'text/javascript; charset=utf-8',
   'paper-detail.mjs':'text/javascript; charset=utf-8',
   'translation.mjs':'text/javascript; charset=utf-8',
-  'translation-worker.mjs':'text/javascript; charset=utf-8',
   'snapshot.json':'application/json; charset=utf-8'
 };
 const port = Number(process.env.RADAR_PORT || 4173);
 createServer(async (req,res)=>{
   const path = (req.url || '/').split('?')[0].slice(1) || 'index.html';
   const type = Object.hasOwn(files,path) ? files[path] :
-    /^catalog\/(?:index|[\dX-]+)\.json$/.test(path) ? files['snapshot.json'] : null;
+    /^(?:catalog|zh)\/(?:index|recent|[\dX-]+)\.json$/.test(path) ? files['snapshot.json'] : null;
   if (type) {
     try {
       const contents = await readFile(new URL(path,import.meta.url));

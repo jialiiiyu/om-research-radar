@@ -1,4 +1,13 @@
 const reviewed = {
+  '10.1287/msom.2024.1549': ['人工智能如何沿供应链扩散','研究发现，核心客户采用人工智能会带动其供应商随后采用，主要机制是供应商学习客户的具体应用。在双方专用投资较多、往来更频繁时，这种学习作用更强。'],
+  '10.1287/msom.2018.0526': ['多区域医疗系统中的跨区转诊与补贴方案','用多区域服务网络比较跨区转诊和私立服务补贴，分析患者自行选择与系统统一调度的差异，以及转诊何时能降低系统成本。'],
+  '10.1287/msom.2025.0410': ['极端高温对零工劳动者的影响：来自即时外卖平台的证据','研究结合中国外卖平台运营数据与高频气象数据，发现极端高温时骑手每小时接单量和工作时长上升，但订单超时比例也明显上升。'],
+  '10.1287/msom.2024.1053': ['约会启发式：具有性能保证的在线约会平台匹配算法','研究在线约会平台每期应向用户展示哪些资料，在双方互相喜欢才算匹配的条件下，提出具有理论性能保证的推荐算法。'],
+  '10.1287/msom.2022.0481': ['减轻公立学校招生中的筛选效应：面向定向干预的偏差分析','以纽约市择优公立学校为背景，研究考试成绩受家庭背景和升学准备影响时，如何通过定向干预扩大潜力学生的入学机会。'],
+  '10.1287/msom.2025.0482': ['双边按需服务平台的等待信息披露','用双边排队模型比较不披露、仅说明是否需要等待、以及披露预计等待时间的策略，分析顾客和服务者的加入行为与平台匹配率。'],
+  '10.1287/msom.2023.0730': ['服务平台竞争中的前瞻稳定性','研究两个平台同时以服务价格和工资争夺顾客与服务者时，预判对手后续反应如何改变定价策略的稳定性。'],
+  '10.1287/msom.2024.0774': ['匹配队列、灵活性与激励','在双边匹配排队中，保留灵活服务者在完全信息下有利，但也可能诱使他们谎报可接任务范围。文中提出带后备规则的保留策略。'],
+  '10.1287/msom.2024.0805': ['双边市场的平台兼容性：定价方案与竞合分析','模型比较主导平台与细分平台兼容时的统一定价和差异定价。统一定价可能缓和竞争，按渠道差异定价则可能加剧竞争。'],
   '10.1287/mnsc.2025.05255': ['数据与创新的互补性及企业增长'],
   '10.1287/opre.2022.0612': ['多类需求到达下可复用资源的在线分配','酒店客房、租车和云算力在服务结束后可以重新分配。研究在需求难以预测、使用时长各异时，如何决定接受哪些请求和保留多少容量。'],
   '10.1287/msom.2024.1224': ['平衡成本与服务：电动汽车换电的充电速率优化','换电站需要保持满电电池供应，同时面对需求波动和充电成本。研究如何利用可调充电速率在服务水平与成本之间取得平衡。'],
@@ -15,7 +24,7 @@ const reviewed = {
   '10.1287/mksc.2023.0518': ['平台信息设计与竞争性定向定价','平台披露消费者信息，卖家据此定向定价。论文结合游戏平台微观数据研究披露哪些信息会改变市场划分和价格竞争。'],
   '10.1287/opre.2025.1889': ['使用学习算法虚假挂单与操纵订单簿'],
   '10.1287/opre.2023.0682': ['先估计再优化：数据驱动优化中的有限样本修正'],
-  '10.1287/msom.2025.0660': ['零售业库存生产率与碳排放'],
+  '10.1287/msom.2025.0660': ['零售业库存生产率与碳排放','研究将零售商排放与财务数据配对，发现规模扩大带来大部分减排收益。在控制规模后，库存生产率提升反而可能推高总排放强度，尤其是采购商品和服务产生的上游排放。'],
   '10.1287/msom.2025.0640': ['如何避免过度包装：HelloFresh 服务供应链中的 AI 可持续实践'],
   '10.1287/mnsc.2023.02602': ['缺货与新品成功'],
   '10.1287/mnsc.2025.02206': ['基于距离的配送策略：效率、覆盖和公平'],
@@ -32,88 +41,30 @@ const reviewed = {
   '10.1287/isre.2022.0119': ['送餐上门：外卖平台通过零工经济开展服务创新','研究外卖平台如何调整服务策略、协调多方参与，并分析最低工资监管的福利影响。']
 };
 
-const memory = new Map();
-function cacheKey(doi,field) {return 'om-radar-zh-v1-'+field+'-'+doi;}
-export function chinese(doi,field) {
-  const original = reviewed[doi]?.[field==='title'?0:1];
-  if (original) return original;
-  const key = cacheKey(doi,field);
-  if (memory.has(key)) return memory.get(key);
-  try { return localStorage.getItem(key); } catch { return null; }
+const published = new Map();
+
+function cleanChinese(text) {
+  return (text || '').replace(/▁/g,' ').replace(/\s+/g,' ')
+    .replace(/ +([，。！？；：])/g,'$1').replace(/\.。/g,'。')
+    .replace(/(?:这(?:篇|份)?论文|本文)(?:已)?(?:由|被)[^。]{0,120}(?:接受|接收)[.。]?\s*$/,'').trim();
 }
-let nativeTranslator;
-async function localTranslator() {
-  const api = globalThis.Translator;
-  if (!api) return null;
-  const options = {sourceLanguage:'en',targetLanguage:'zh'};
-  try {
-    if (nativeTranslator) return nativeTranslator;
-    const availability = await api.availability(options);
-    if (availability==='available' || ((availability==='downloadable' || availability==='downloading') && navigator.userActivation?.isActive)) {
-      nativeTranslator = await api.create({...options,signal:AbortSignal.timeout(45000)});
-    }
-    return nativeTranslator;
-  } catch { return null; }
+
+function shortSummary(text) {
+  const clean = cleanChinese(text);
+  if (clean.length<=260) return clean;
+  const portion = clean.slice(0,260);
+  const stop = Math.max(portion.lastIndexOf('。'),portion.lastIndexOf('！'),portion.lastIndexOf('？'));
+  return stop>=90?portion.slice(0,stop+1):portion.trimEnd()+'…';
 }
-let worker;
-let sequence = 0;
-const pending = new Map();
-function translateWithWorker(text) {
-  if (!worker) {
-    worker = new Worker(new URL('./translation-worker.mjs',import.meta.url),{type:'module'});
-    worker.onmessage = ({data})=>{
-      const request = pending.get(data.id);
-      if (!request) return;
-      pending.delete(data.id);
-      if (data.error) request.reject(Error(data.error)); else request.resolve(data.translation);
-    };
-    worker.onerror = ()=>{
-      for (const request of pending.values()) request.reject(Error('翻译模型加载失败'));
-      pending.clear();
-      worker.terminate();
-      worker = null;
-    };
+
+export function installChinese(entries) {
+  for (const [doi,entry] of Object.entries(entries)) {
+    const old = published.get(doi);
+    published.set(doi,[cleanChinese(entry[0]) || old?.[0],shortSummary(entry[1]) || old?.[1]]);
   }
-  return new Promise((resolve,reject)=>{
-    const id = ++sequence;
-    const timer = setTimeout(()=>{
-      pending.delete(id);
-      worker?.terminate();
-      worker = null;
-      reject(Error('翻译模型加载超时'));
-    },90000);
-    pending.set(id,{
-      resolve:value=>{clearTimeout(timer);resolve(value);},
-      reject:error=>{clearTimeout(timer);reject(error);}
-    });
-    worker.postMessage({id,text});
-  });
 }
-export function abstractExcerpt(text) {
-  if (!text) return '';
-  const sentences = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) || [text];
-  if (sentences.length<=3) return text.slice(0,1050);
-  const objective = sentences.findIndex(s=>/\b(we (?:study|model|examine|investigate|develop|consider|analyze|analyse)|this (?:study|paper))\b/i.test(s));
-  const result = sentences.findIndex(s=>/\b(we (?:find|show|demonstrate|prove)|our (?:results|findings)|results (?:show|indicate))\b/i.test(s));
-  const chosen = new Set([objective<0?0:objective,result<0?sentences.length-1:result]);
-  return [...chosen].sort((a,b)=>a-b).map(i=>sentences[i].trim()).join(' ').slice(0,1050);
-}
-const current = new Map();
-export async function translatePaper(paper,field) {
-  const cached = chinese(paper.doi,field);
-  if (cached) return cached;
-  const key = cacheKey(paper.doi,field);
-  if (current.has(key)) return current.get(key);
-  const text = field==='title'?paper.title:abstractExcerpt(paper.abstract);
-  if (!text) return '';
-  const run = (async()=>{
-    const translator = await localTranslator();
-    const translation = await (translator?translator.translate(text):translateWithWorker(text));
-    if (!translation?.trim()) throw Error('没有生成译文');
-    memory.set(key,translation);
-    try { localStorage.setItem(key,translation); } catch {}
-    return translation;
-  })().finally(()=>current.delete(key));
-  current.set(key,run);
-  return run;
+
+export function chinese(doi,field) {
+  const index = field==='title'?0:1;
+  return reviewed[doi]?.[index] || published.get(doi)?.[index] || '';
 }

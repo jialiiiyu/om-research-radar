@@ -1,8 +1,8 @@
-import {journals,mergePapers,watch} from './sources.mjs';
+import {journals,mergePapers} from './sources.mjs';
 import {seeds,practices} from './curated.mjs';
 import {researchMethods,researchTopics,withResearch} from './taxonomy.mjs';
-import {chinese} from './translation.mjs';
-import {el,link,doi,tags,translationLine,showPaper,stopTranslationIn} from './paper-detail.mjs';
+import {chinese,installChinese} from './translation.mjs';
+import {el,link,doi,tags,translationLine,showPaper} from './paper-detail.mjs';
 
 const $ = id => document.getElementById(id);
 let snapshot = {papers:[],candidates:[],time:''};
@@ -15,6 +15,10 @@ let searchRun = 0;
 let latestRequest;
 let activeScholar = '';
 let followedOnly = false;
+let authorQuery = '';
+let authorSort = 'recent';
+let authorLimit = 30;
+let authorDirectory = new Map();
 let readingMode = 'favorites';
 let pendingTopic = '';
 const format = new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'});
@@ -30,7 +34,6 @@ const favorites = preferences('favorites');
 const notePapers = preferences('note-papers');
 const follows = preferences('scholars');
 const scholarKey = name=>name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-const recommended = [...watch.map(x=>x.query || x.name),'Jing-Sheng Song','Luyi Yang','Yunan Liu','Gerard P. Cachon','Itai Ashlagi','Marshall L. Fisher'];
 
 function select(id,label,values) {
   $(id).replaceChildren(new Option(label,''),...values.map(v=>new Option(v,v)));
@@ -66,13 +69,34 @@ async function json(path) {
 }
 function rebuild() {
   papers = mergePapers(...catalog.values(),seeds,snapshot.papers).map(withResearch);
+  const current = new Date();
+  const firstMonth = monthAt(current,-11);
+  authorDirectory = new Map();
+  for (const paper of papers) {
+    const once = new Set();
+    for (const name of paper.authors.filter(Boolean)) {
+      const key = scholarKey(name);
+      if (!key || once.has(key)) continue;
+      once.add(key);
+      const author = authorDirectory.get(key) || {key,name,total:0,recent:0,latest:'',topics:new Map()};
+      author.total++;
+      if (paper.date.slice(0,7)>=firstMonth || paper.date===String(current.getFullYear())) author.recent++;
+      if (paper.date>author.latest) author.latest = paper.date;
+      for (const topic of paper.topics) author.topics.set(topic,(author.topics.get(topic)||0)+1);
+      authorDirectory.set(key,author);
+    }
+  }
+}
+async function loadChinese(shard) {
+  installChinese(await json('./zh/'+shard+'.json'));
 }
 async function refresh() {
   if (latestRequest) return latestRequest;
   $('refresh').disabled = true;
   latestRequest = (async()=>{
     try {
-      snapshot = await json('./snapshot.json');
+      const [next] = await Promise.all([json('./snapshot.json'),loadChinese('recent').catch(()=>{})]);
+      snapshot = next;
       rebuild();
       $('status').textContent = snapshot.time ? '最近更新 '+format.format(new Date(snapshot.time)) : '近期索引已载入';
       render();
@@ -88,8 +112,9 @@ async function refresh() {
 function loadSource(source) {
   if (catalog.has(source)) return Promise.resolve();
   if (inFlight.has(source)) return inFlight.get(source);
-  const request = json('./catalog/'+journals[source]+'.json')
-    .then(rows=>catalog.set(source,rows))
+  const id = journals[source];
+  const request = Promise.all([json('./catalog/'+id+'.json'),loadChinese(id).catch(()=>{})])
+    .then(([rows])=>catalog.set(source,rows))
     .finally(()=>inFlight.delete(source));
   inFlight.set(source,request);
   return request;
@@ -152,13 +177,13 @@ function favoriteButton(p) {
 }
 function viewScholar(name) {
   activeScholar = name;
-  followedOnly = false;
   for (const key of ['query','source','year-start','year-end','method','topic']) $(key).value = '';
   if (dialog.open) dialog.close();
   if (location.hash!=='#scholars') location.hash = 'scholars';
   else {
     limit = 20;
     render();
+    $('results').scrollIntoView({block:'start'});
     void search();
   }
 }
@@ -198,45 +223,71 @@ function renderScholars() {
   const add = el('form',null,'scholar-add');
   const input = el('input');
   input.type = 'search';
-  input.placeholder = '输入作者署名';
-  input.setAttribute('aria-label','关注指定作者');
-  const submit = el('button','添加关注','button secondary');
+  input.placeholder = '搜索作者姓名';
+  input.value = authorQuery;
+  input.setAttribute('aria-label','搜索学者');
+  const submit = el('button','搜索','button secondary');
   add.append(input,submit);
   add.addEventListener('submit',event=>{
     event.preventDefault();
-    const name = input.value.trim();
-    const key = scholarKey(name);
-    if (!key) return;
-    follows.set(key,name);
-    savePreferences('scholars',follows);
-    viewScholar(name);
+    authorQuery = input.value.trim();
+    authorLimit = 30;
+    activeScholar = '';
+    render();
   });
+  const sort = el('select');
+  sort.setAttribute('aria-label','学者排序');
+  sort.append(...[['recent','近 12 个月发文'],['total','收录论文总数'],['latest','最近发表时间'],['name','姓名 A–Z']]
+    .map(([value,label])=>new Option(label,value)));
+  sort.value = authorSort;
+  sort.addEventListener('change',()=>{authorSort=sort.value;authorLimit=30;render();});
   const list = el('div',null,'scholar-directory');
-  const names = new Map([...follows,...recommended.filter(name=>!follows.has(scholarKey(name))).map(name=>[scholarKey(name),name])]);
-  for (const name of names.values()) {
+  const entries = new Map(authorDirectory);
+  for (const [key,name] of follows) {
+    if (!entries.has(key)) entries.set(key,{key,name,total:0,recent:0,latest:'',topics:new Map()});
+  }
+  const query = scholarKey(authorQuery);
+  const matching = [...entries.values()].filter(author=>
+    (!followedOnly || follows.has(author.key)) && (!query || author.key.includes(query)));
+  matching.sort((a,b)=>{
+    if (query && (a.key===query)!==(b.key===query)) return a.key===query?-1:1;
+    if (authorSort==='name') return a.name.localeCompare(b.name);
+    if (authorSort==='latest') return b.latest.localeCompare(a.latest) || a.name.localeCompare(b.name);
+    if (authorSort==='total') return b.total-a.total || b.recent-a.recent || a.name.localeCompare(b.name);
+    return b.recent-a.recent || b.total-a.total || a.name.localeCompare(b.name);
+  });
+  $('count').textContent = matching.length+' 位作者 · 全库 '+authorDirectory.size+' 个作者署名';
+  for (const {name,recent,total,topics} of matching.slice(0,authorLimit)) {
     const card = el('div',null,'scholar-row');
-    const key = scholarKey(name);
-    const portfolio = papers.filter(p=>p.authors.some(author=>scholarKey(author)===key));
-    const recent = portfolio.filter(p=>p.date.slice(0,7)>=monthAt(new Date(),-11) || p.date===String(new Date().getFullYear()));
-    const fields = ranked(portfolio.flatMap(p=>p.topics)).slice(0,3).map(([field])=>field);
-    const count = el('p',recent.length+' 篇','scholar-count');
-    count.append(el('span','近 12 个月','muted'));
+    const fields = [...topics].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([field])=>field);
+    const count = el('p',recent+' 篇','scholar-count');
+    count.append(el('span','近 12 个月 · 库内 '+total+' 篇','muted'));
     const identity = el('div');
     identity.append(scholarLink(name),el('p',fields.join(' · ') || '暂无研究领域标签','topic-count'));
     card.append(identity,count,authorActionForCard(name));
     list.append(card);
   }
-  const feed = el('button',followedOnly?'显示全部论文':'只看已关注学者','button secondary');
+  const feed = el('button',followedOnly?'显示全部学者':'只看已关注学者','button secondary');
   feed.type = 'button';
   feed.setAttribute('aria-pressed',String(followedOnly));
   feed.addEventListener('click',()=>{
     followedOnly = !followedOnly;
     activeScholar = '';
-    limit = 20;
+    authorLimit = 30;
     render();
-    void search();
   });
-  panel.replaceChildren(el('p','关注作者后，可以集中查看他们在站内索引中的论文。','muted'),add,list,feed);
+  const order = el('label',null,'sort');
+  order.append(el('span','学者排序'),sort);
+  const actions = el('div',null,'scholar-controls');
+  actions.append(add,order,feed);
+  panel.replaceChildren(actions,list);
+  if (!matching.length) panel.append(el('p','没有匹配的学者。','empty'));
+  if (matching.length>authorLimit) {
+    const more = el('button','加载更多学者','button secondary');
+    more.type = 'button';
+    more.addEventListener('click',()=>{authorLimit+=30;render();});
+    panel.append(more);
+  }
 }
 function authorActionForCard(name) {
   const actions = el('div',null,'actions');
@@ -396,7 +447,6 @@ function renderTopics() {
   list.append(...cards);
   $('count').textContent = '近 12 个自然月（含当月）· 仅统计有月份的站内记录'+
     (catalog.size<Object.keys(journals).length?' · 已载入 '+catalog.size+' 本期刊的历史索引':'');
-  stopTranslationIn($('results'));
   $('results').replaceChildren(list);
   $('active-filters').hidden = $('more').hidden = true;
 }
@@ -419,12 +469,17 @@ function render() {
   const start = $('year-start').value;
   const end = $('year-end').value;
   const method = $('method').value;
-  const sort = $('sort').value;
+  const sort = view==='scholars'?'latest':$('sort').value;
   const isPapers = view!=='practice';
   const solo = scholarKey(activeScholar);
   renderScholars();
   renderReading();
   if (view==='topics') return renderTopics();
+  if (view==='scholars' && !activeScholar) {
+    $('results').replaceChildren();
+    $('active-filters').hidden = $('more').hidden = true;
+    return;
+  }
   const saved = readingMode==='notes'?notePapers:favorites;
   const filtered = view==='practice'
     ? practices.filter(p=>(!$('region').value || p.region===$('region').value) && (!topic || p.tags.includes(topic)) &&
@@ -442,7 +497,7 @@ function render() {
       (b.relevance ?? 0)-(a.relevance ?? 0) || b.date.localeCompare(a.date);
     return b.date.localeCompare(a.date);
   });
-  $('count').textContent = isPapers ? filtered.length+' 篇论文 · 已载入 '+papers.length+' 篇题录' :
+  if (view!=='scholars') $('count').textContent = isPapers ? filtered.length+' 篇论文 · 已载入 '+papers.length+' 篇题录' :
     filtered.length+' 个研究问题 · 文献缺口待进一步核查';
   const shown = filtered.slice(0,limit).map(isPapers?paperCard:practiceCard);
   if (!shown.length) shown.push(el('p',!isPapers?'暂无匹配的商业实践。':view==='favorites' && !saved.size?
@@ -476,7 +531,7 @@ function render() {
       shown.push(details);
     }
   }
-  stopTranslationIn($('results'));
+  if (view==='scholars') shown.unshift(el('h3',activeScholar+' 的论文 · '+filtered.length+' 篇','author-works'));
   $('results').replaceChildren(...shown);
   $('more').hidden = view==='practice' || filtered.length<=limit;
 }
@@ -492,8 +547,9 @@ function route() {
     if (name===view || (view==='ssrn' && name==='papers')) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current');
   }
   $('section-title').textContent = names[view];
-  $('search-form').hidden = view==='topics';
-  $('paper-filters').hidden = $('sort-label').hidden = $('coverage').hidden = practice || view==='topics';
+  $('search-form').hidden = view==='topics' || view==='scholars';
+  document.querySelector('.filters').hidden = view==='scholars';
+  $('paper-filters').hidden = $('sort-label').hidden = $('coverage').hidden = practice || view==='topics' || view==='scholars';
   $('search-button').textContent = practice?'筛选实践':'检索论文';
   $('practice-filters').hidden = !practice;
   $('query').placeholder = practice?'实践、媒体或机制':'标题、作者或 DOI';
@@ -505,6 +561,7 @@ function route() {
   limit = 20;
   notice();
   render();
+  if (view==='scholars' && activeScholar) $('results').scrollIntoView({block:'start'});
   if (['favorites','scholars','topics'].includes(view) || (view==='papers' && $('topic').value)) void search();
 }
 function filterChanged() {
