@@ -38,6 +38,13 @@ select{appearance:none;padding-right:28px;background-image:url("data:image/svg+x
 .clear{margin-top:7px;width:100%;border-color:transparent;color:var(--muted)}
 .listing-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:19px}
 .listing-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.pagination{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:18px 0 24px}
+.page-numbers,.page-jump{display:flex;align-items:center;gap:5px}
+.page-numbers button{min-width:37px;padding-inline:8px}
+.pagination [aria-current=page]{background:#eaf4f8;border-color:var(--accent);color:var(--accent);font-weight:700}
+.pagination button:disabled{cursor:default}
+.page-summary{color:var(--muted);font-size:.875rem;font-variant-numeric:tabular-nums}
+.page-jump input{width:4.65rem;min-height:38px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 .listing-head h2{margin-bottom:2px;font-size:1.55rem;letter-spacing:-.025em}
 .listing-head p,.sort{font-size:.875rem}
 .sort{display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--muted)}
