@@ -449,18 +449,19 @@ function renderTopics() {
   const first = months[0];
   const today = new Date().toISOString().slice(0,10);
   const groups = Object.values(researchTopics).flatMap(Object.keys);
-  const dated = papers.filter(p=>p.date.length>=7 && p.date<=today && p.date.slice(0,7)>=first);
   const statistics = groups.map(topic=>{
-    const recent = dated.filter(p=>p.topics.includes(topic));
-    return {topic,recent,cases:practices.filter(p=>p.tags.includes(topic)).length};
-  }).filter(row=>row.recent.length || row.cases).sort((a,b)=>b.recent.length-a.recent.length || b.cases-a.cases);
+    const matching = papers.filter(p=>p.topics.includes(topic));
+    const recent = matching.filter(p=>p.date.length>=7 && p.date<=today && p.date.slice(0,7)>=first);
+    return {topic,total:matching.length,recent,cases:practices.filter(p=>p.tags.includes(topic)).length};
+  }).filter(row=>row.total || row.cases).sort((a,b)=>b.recent.length-a.recent.length || b.cases-a.cases);
   const cards = statistics.map(row=>{
     const card = el('article',null,'topic-card');
     const topic = el('button',row.topic,'title-button');
     topic.type = 'button';
     topic.addEventListener('click',()=>browseTopic(row.topic,'papers'));
     const count = el('div',null,'trend-total');
-    count.append(el('span','近一年发文量','muted'),el('strong',String(row.recent.length)),el('span','篇','muted'));
+    count.append(el('strong',row.total.toLocaleString('zh-CN')),
+      el('span','篇 · 近一年 '+row.recent.length.toLocaleString('zh-CN')+' 篇','muted'));
     const byMonth = months.map(month=>row.recent.filter(p=>p.date.startsWith(month)).length);
     const peak = Math.max(1,...byMonth);
     const plot = el('div',null,'month-bars');
@@ -503,7 +504,7 @@ function renderTopics() {
   });
   const list = el('div',null,'topic-grid');
   list.append(...cards);
-  $('count').textContent = '近 12 个自然月（含当月）· 仅统计有月份的站内记录'+
+  $('count').textContent = '总量按库内收录统计 · 近一年为含当月的 12 个自然月'+
     (catalog.size<Object.keys(journals).length?' · 已载入 '+catalog.size+' 本期刊的历史索引':'');
   $('results').replaceChildren(list);
   $('active-filters').hidden = true;
