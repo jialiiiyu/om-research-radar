@@ -3,7 +3,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '23 1 * * *'
+    - cron: '23 */2 * * *'
+    - cron: '35 1 1 * *'
   workflow_dispatch:
     inputs:
       rebuild_catalog:
@@ -35,12 +36,9 @@ jobs:
         continue-on-error: true
         run: node update.mjs
       - name: Refresh historical catalog
-        if: inputs.rebuild_catalog || github.event_name == 'schedule'
+        if: inputs.rebuild_catalog || github.event.schedule == '35 1 1 * *'
         continue-on-error: true
-        env:
-          REBUILD_CATALOG: ${{ inputs.rebuild_catalog }}
-        run: |
-          if [ "$REBUILD_CATALOG" = true ] || [ "$(date -u +%d)" = 01 ]; then node archive.mjs; fi
+        run: node archive.mjs
       - uses: actions/setup-python@v5
         if: github.event_name != 'push'
         with:

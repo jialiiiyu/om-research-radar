@@ -684,8 +684,7 @@ $('refresh').addEventListener('click',()=>{
   $('refresh-dialog').showModal();
 });
 $('read-latest').addEventListener('click',async()=>{
-  window.dispatchEvent(new Event('radar-check-release'));
-  await refresh();
+  await checkForUpdates();
   $('refresh-result').textContent = $('status').textContent;
 });
 window.addEventListener('focus',()=>{
@@ -693,16 +692,21 @@ window.addEventListener('focus',()=>{
 });
 $('auto').addEventListener('change',()=>{
   try { localStorage.setItem('om-radar-auto-update',$('auto').checked?'on':'off'); } catch {}
-  if ($('auto').checked) void refresh();
+  if ($('auto').checked) void checkForUpdates();
 });
 $('close-paper').addEventListener('click',()=>dialog.close());
 window.addEventListener('hashchange',route);
-setInterval(()=>{
-  if ($('auto').checked && !document.hidden) {
-    window.dispatchEvent(new Event('radar-check-release'));
-    void refresh();
-  }
-},10*60*1000);
+let lastCheck = Date.now();
+function checkForUpdates() {
+  lastCheck = Date.now();
+  window.dispatchEvent(new Event('radar-check-release'));
+  return refresh();
+}
+function checkWhileVisible() {
+  if ($('auto').checked && !document.hidden && Date.now()-lastCheck>=60000) void checkForUpdates();
+}
+document.addEventListener('visibilitychange',checkWhileVisible);
+setInterval(checkWhileVisible,5*60*1000);
 route();
 $('status').textContent = '正在加载近期论文…';
 void refresh();
