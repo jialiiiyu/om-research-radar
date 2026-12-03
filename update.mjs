@@ -1,16 +1,17 @@
 import {readFile,writeFile,rename} from 'node:fs/promises';
 import {mergePapers,refreshPapers} from './sources.mjs';
+import {classifyMediaTopics} from './taxonomy.mjs';
 
 const snapshot = new URL('./snapshot.json',import.meta.url);
 const temporary = new URL('./snapshot.tmp',import.meta.url);
 const publishers = [
-  ['Reuters','reuters.com','US','supply chain OR logistics OR delivery OR retailer'],
+  ['Reuters','reuters.com','US','"supply disruption" OR "quick commerce" OR "data centre" OR "warehouse automation"'],
   ['BBC','bbc.com','GB','food waste OR logistics OR retail OR energy capacity'],
   ['CNBC','cnbc.com','US','shopping agent OR food retail OR supply chain OR fulfillment'],
   ['CNA','channelnewsasia.com','SG','recycling OR food waste OR logistics OR retail'],
   ['The Guardian','theguardian.com','GB','food waste OR retail OR datacentre OR logistics'],
   ['Financial Times','ft.com','GB','warehouse OR logistics OR supply chain OR retail'],
-  ['Associated Press','apnews.com','US','retail OR delivery OR warehouse OR returns'],
+  ['Associated Press','apnews.com','US','"retail returns" OR "food waste" OR "digital price tags" OR "data centers"'],
   ['财新','caixin.com','CN','即时零售 OR 物流 OR 供应链 OR 退货'],
   ['第一财经','yicai.com','CN','即时零售 OR 物流 OR 供应链 OR 退货']
 ];
@@ -47,7 +48,9 @@ const fresh = feeds.flatMap((feed,i)=>{
 if (result.failures.length) console.warn('Crossref unavailable:',result.failures.join(', '));
 const candidates = [...new Map([...previous.candidates,...fresh].map(item=>[item.title,item])).values()]
   .filter(item=>Date.parse(item.date)>Date.now()-60*86400000)
-  .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60);
+  .map(item=>({...item,topics:classifyMediaTopics(item.title)}))
+  .sort((a,b)=>Number(Boolean(b.topics.length))-Number(Boolean(a.topics.length)) || b.date.localeCompare(a.date))
+  .slice(0,60).sort((a,b)=>b.date.localeCompare(a.date));
 if (!result.papers.length && !fresh.length) throw Error('No upstream data received; preserving previous snapshot.');
 const papers = mergePapers(previous.papers,result.papers).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,1600);
 await writeFile(temporary,JSON.stringify({time:result.papers.length?new Date().toISOString():previous.time,papers,candidates})+'\n');

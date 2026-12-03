@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '23 */2 * * *'
+    - cron: '0 1 * * *'
     - cron: '35 1 1 * *'
   workflow_dispatch:
     inputs:
@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '24'
       - name: Refresh paper and media snapshot
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && github.event.schedule != '35 1 1 * *'
         continue-on-error: true
         run: node update.mjs
       - name: Refresh historical catalog

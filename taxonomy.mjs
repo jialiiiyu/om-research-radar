@@ -85,3 +85,25 @@ export function classifyResearch(title,abstract='') {
 export function withResearch(paper) {
   return {...paper,...classifyResearch(paper.title,paper.abstract)};
 }
+
+const chineseNewsTopics = {
+  '易腐品与食品浪费': /临期|食品浪费|剩余食品|生鲜损耗/,
+  '外卖与即时零售': /即时零售|外卖|前置仓|分钟送达/,
+  '路径规划与末端配送': /末端配送|同城配送|快递运力/,
+  '自动配送与机器人车队': /无人物流车|无人配送|配送机器人/,
+  '人机协作与客服分流': /AI客服|AI 客服|转人工|智能客服/i,
+  '退货政策与逆向物流': /退货|仅退款|逆向物流/,
+  '循环经济与减排': /包装回收|押金回收|回收机|循环包装|碳排放/,
+  '能源容量与电网调度': /数据中心|电网接入|算力用电|储能调度/,
+  'AI 辅助运营决策': /AI 购物|AI购物|购物代理|智能导购|生成式人工智能/i,
+  '库存补货与安全库存': /补货|缺货|库存管理|安全库存/,
+  '供应中断与韧性': /供应链中断|供货中断|供应链韧性/,
+  '动态定价与收益管理': /动态定价|电子价签|分时定价/
+};
+
+export function classifyMediaTopics(title) {
+  return [...new Set([
+    ...classifyResearch(title).topics,
+    ...Object.keys(chineseNewsTopics).filter(topic=>chineseNewsTopics[topic].test(title))
+  ])];
+}

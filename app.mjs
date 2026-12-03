@@ -1,6 +1,6 @@
 import {journals,mergePapers} from './sources.mjs';
 import {seeds,practices} from './curated.mjs';
-import {researchMethods,researchTopics,withResearch} from './taxonomy.mjs';
+import {researchMethods,researchTopics,withResearch,classifyMediaTopics} from './taxonomy.mjs';
 import {chinese,installChinese} from './translation.mjs';
 import {el,link,doi,tags,translationLine,showPaper} from './paper-detail.mjs';
 
@@ -23,7 +23,7 @@ let authorPage = 1;
 let authorDirectory = new Map();
 let readingMode = 'favorites';
 let pendingTopic = '';
-const format = new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'});
+const format = new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Shanghai'});
 const dialog = $('paper-dialog');
 function preferences(key) {
   try { return new Map(JSON.parse(localStorage.getItem('om-radar-'+key) || '[]')); } catch { return new Map(); }
@@ -107,7 +107,9 @@ async function refresh() {
   latestRequest = (async()=>{
     try {
       const [next] = await Promise.all([json('./snapshot.json'),loadChinese('recent').catch(()=>{})]);
-      snapshot = next;
+      snapshot = {...next,candidates:(next.candidates || []).map(item=>({
+        ...item,topics:item.topics || classifyMediaTopics(item.title)
+      }))};
       rebuild();
       $('status').textContent = snapshot.time ? '最近更新 '+format.format(new Date(snapshot.time)) : '近期索引已载入';
       render();
@@ -364,8 +366,8 @@ function authorActionForCard(name) {
 }
 function openPaper(p) {
   const practiceTopics = p.topics.flatMap(topic=>{
-    const count = practices.filter(practice=>practice.tags.includes(topic)).length;
-    return count?[{label:topic+' · '+count+' 个实践',open:()=>browseTopic(topic,'practice')}]:[];
+    const {cases,news} = practiceCounts(topic);
+    return cases || news?[{label:topic+' · '+practiceLabel(cases,news),open:()=>browseTopic(topic,'practice')}]:[];
   });
   const options = {onRelated:openPaper,onFilter:filterBy,favorite:favoriteButton,scholar:authorAction,
     onNote:(paper,hasNote)=>{
@@ -459,6 +461,15 @@ function ranked(values) {
   for (const value of values) counts.set(value,(counts.get(value)||0)+1);
   return [...counts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
 }
+function practiceCounts(topic) {
+  return {
+    cases:practices.filter(practice=>practice.tags.includes(topic)).length,
+    news:snapshot.candidates.filter(item=>item.topics.includes(topic)).length
+  };
+}
+function practiceLabel(cases,news) {
+  return [cases?cases+' 个实践':'',news?news+' 条媒体线索':''].filter(Boolean).join(' · ');
+}
 function renderTopics() {
   const now = new Date();
   const months = Array.from({length:12},(_,i)=>monthAt(now,i-11));
@@ -468,8 +479,8 @@ function renderTopics() {
   const statistics = groups.map(topic=>{
     const matching = papers.filter(p=>p.topics.includes(topic));
     const recent = matching.filter(p=>p.date.length>=7 && p.date<=today && p.date.slice(0,7)>=first);
-    return {topic,total:matching.length,recent,cases:practices.filter(p=>p.tags.includes(topic)).length};
-  }).filter(row=>row.total || row.cases).sort((a,b)=>b.recent.length-a.recent.length || b.cases-a.cases);
+    return {topic,total:matching.length,recent,...practiceCounts(topic)};
+  }).filter(row=>row.total || row.cases || row.news).sort((a,b)=>b.recent.length-a.recent.length || b.cases-a.cases);
   const cards = statistics.map(row=>{
     const card = el('article',null,'topic-card');
     const topic = el('button',row.topic,'title-button');
@@ -510,8 +521,8 @@ function renderTopics() {
     card.append(topic,count,plot,axis);
     if (people.children.length) card.append(el('p','近期活跃学者','topic-count'),people);
     if (examples.children.length) card.append(examples);
-    if (row.cases) {
-      const practice = el('button','查看 '+row.cases+' 个实践','translation-action');
+    if (row.cases || row.news) {
+      const practice = el('button','查看 '+practiceLabel(row.cases,row.news),'translation-action');
       practice.type = 'button';
       practice.addEventListener('click',()=>browseTopic(row.topic,'practice'));
       card.append(practice);
@@ -603,13 +614,23 @@ function render() {
     return chip;
   }));
   chips.hidden = !remove.length;
-  if (view==='practice' && !region && !industry && !topic && snapshot.candidates.length) {
+  if (view==='practice' && !region && !industry && snapshot.candidates.length) {
     const details = el('details',null,'coverage');
+    details.open = Boolean(topic);
     details.append(el('summary','近期媒体线索 · 待筛查'));
     const list = el('ul');
-    snapshot.candidates.filter(c=>matches(query,c.title+' '+c.source)).slice(0,18).forEach(c=>{
+    snapshot.candidates.filter(c=>(!topic || c.topics.includes(topic)) &&
+      matches(query,[c.title,c.source,...c.topics].join(' '))).slice(0,18).forEach(c=>{
       const item = el('li');
       item.append(link(c.title,c.url),' · '+c.source+' · '+c.date);
+      const related = el('div',null,'tags');
+      for (const name of c.topics) {
+        const button = el('button','查找论文 · '+name,'tag');
+        button.type = 'button';
+        button.addEventListener('click',()=>browseTopic(name,'papers'));
+        related.append(button);
+      }
+      if (related.children.length) item.append(related);
       list.append(item);
     });
     if (list.children.length) {

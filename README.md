@@ -19,4 +19,4 @@
 
 ## GitHub Pages
 
-将本目录内容作为仓库根目录推送到 `main`。仓库的 **Settings → Pages → Build and deployment** 需选择 **GitHub Actions**。后台计划每两小时检索并发布近期数据，每月首日重建历史题录。仓库写入者可以在 Actions 中选择 **Run workflow** 提前更新。
+将本目录内容作为仓库根目录推送到 `main`。仓库的 **Settings → Pages → Build and deployment** 需选择 **GitHub Actions**。后台每天北京时间 09:00 启动检索，完成后发布。媒体线索使用主题标签与论文、作者和热点关联。每月首日重建历史题录。仓库写入者可以在 Actions 中选择 **Run workflow** 提前更新。
