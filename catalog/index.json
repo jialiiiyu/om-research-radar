@@ -2,19 +2,19 @@
   "sources": {
     "Management Science": {
       "file": "0025-1909.json",
-      "count": 1197
+      "count": 1209
     },
     "M&SOM": {
       "file": "1523-4614.json",
-      "count": 973
+      "count": 966
     },
     "Marketing Science": {
       "file": "0732-2399.json",
-      "count": 122
+      "count": 124
     },
     "POM": {
       "file": "1059-1478.json",
-      "count": 1861
+      "count": 1873
     },
     "JOM": {
       "file": "0272-6963.json",
@@ -22,11 +22,11 @@
     },
     "Operations Research": {
       "file": "0030-364X.json",
-      "count": 959
+      "count": 962
     },
     "ISR": {
       "file": "1047-7047.json",
-      "count": 287
+      "count": 286
     },
     "AER": {
       "file": "0002-8282.json",
